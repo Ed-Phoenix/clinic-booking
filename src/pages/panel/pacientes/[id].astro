@@ -1,0 +1,84 @@
+---
+import Icon from '../../../components/Icon.astro';
+import StatusBadge from '../../../components/StatusBadge.astro';
+import { clinic } from '../../../config/clinic';
+import { getPatientWithHistory } from '../../../db/queries/panel';
+import { capitalize, formatClock, formatLongDate, formatPrice } from '../../../lib/format';
+import { dateIn, timeIn } from '../../../lib/time';
+import PanelLayout from '../../../layouts/PanelLayout.astro';
+
+export const prerender = false;
+
+const { timeZone } = clinic;
+const id = Number(Astro.params.id);
+const data = Number.isInteger(id) ? await getPatientWithHistory(id) : undefined;
+if (!data) Astro.response.status = 404;
+
+const history = data?.history ?? [];
+const completed = history.filter((visit) => visit.status === 'completed');
+const noShows = history.filter((visit) => visit.status === 'no_show').length;
+const spent = completed.reduce((total, visit) => total + visit.priceCents, 0);
+---
+
+<PanelLayout title={data?.patient.fullName ?? 'Paciente'}>
+  <a href="/panel/pacientes" class="text-sm text-muted hover:text-ink">
+    ← Pacientes
+  </a>
+  {!data ? (
+    <p class="mt-6 text-muted">No existe ese paciente.</p>
+  ) : (
+    <>
+      <h1 class="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+        {data.patient.fullName}
+      </h1>
+      <p class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
+        <span class="flex items-center gap-1.5">
+          <Icon name="mail" class="size-4" />
+          {data.patient.email}
+        </span>
+        {data.patient.phone && (
+          <span class="flex items-center gap-1.5">
+            <Icon name="phone" class="size-4" />
+            {data.patient.phone}
+          </span>
+        )}
+      </p>
+
+      <dl class="mt-6 grid max-w-3xl grid-cols-3 gap-3">
+        {[
+          { label: 'Consultas atendidas', value: String(completed.length) },
+          { label: 'Inasistencias', value: String(noShows) },
+          { label: 'Total pagado', value: formatPrice(spent) },
+        ].map(({ label, value }) => (
+          <div class="rounded-2xl border border-line bg-surface p-4">
+            <dt class="text-xs text-muted sm:text-sm">{label}</dt>
+            <dd class="mt-1 text-xl font-bold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <h2 class="mt-10 text-lg font-bold">Historial de citas</h2>
+      <ol class="mt-4 max-w-3xl divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+        {history.map((visit) => {
+          const day = dateIn(visit.startsAt, timeZone);
+          return (
+            <li class="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div>
+                <a
+                  href={`/panel/agenda?fecha=${day}&vista=dia#cita-${visit.id}`}
+                  class="font-semibold hover:text-brand-strong"
+                >
+                  {capitalize(formatLongDate(day))}, {formatClock(timeIn(visit.startsAt, timeZone))}
+                </a>
+                <p class="text-sm text-muted">
+                  {visit.serviceName} · {formatPrice(visit.priceCents)}
+                </p>
+              </div>
+              <StatusBadge status={visit.status} />
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  )}
+</PanelLayout>
