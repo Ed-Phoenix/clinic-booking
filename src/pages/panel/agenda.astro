@@ -1,0 +1,277 @@
+---
+import { actions } from 'astro:actions';
+import Icon from '../../components/Icon.astro';
+import StatusBadge from '../../components/StatusBadge.astro';
+import { clinic } from '../../config/clinic';
+import { getAppointmentsBetween } from '../../db/queries/panel';
+import { actionLabels, nextStatuses } from '../../lib/appointment-status';
+import { capitalize, formatClock, formatLongDate, formatShortDay } from '../../lib/format';
+import {
+  addDays,
+  dateIn,
+  isoWeekday,
+  timeIn,
+  todayIn,
+  zonedTimeToUtc,
+  type IsoDate,
+} from '../../lib/time';
+import PanelLayout from '../../layouts/PanelLayout.astro';
+
+export const prerender = false;
+
+const { timeZone } = clinic;
+const now = new Date();
+const today = todayIn(timeZone, now);
+
+// Status buttons post here; on success, redirect back to the same view (POST -> redirect -> GET).
+let actionError: string | null = null;
+if (Astro.request.method === 'POST') {
+  const result = await Astro.callAction(actions.panel.setStatus, await Astro.request.formData());
+  if (!result.error) return Astro.redirect(Astro.url.pathname + Astro.url.search, 303);
+  actionError = result.error.message;
+  Astro.response.status = result.error.status;
+}
+
+const params = Astro.url.searchParams;
+const requested = params.get('fecha') ?? '';
+const date: IsoDate = /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : today;
+const view = params.get('vista') === 'semana' ? 'semana' : 'dia';
+
+// The week view always starts on Monday.
+const firstDay = view === 'semana' ? addDays(date, 1 - isoWeekday(date)) : date;
+const dayCount = view === 'semana' ? 7 : 1;
+const appointments = await getAppointmentsBetween(
+  zonedTimeToUtc(firstDay, '00:00', timeZone),
+  zonedTimeToUtc(addDays(firstDay, dayCount), '00:00', timeZone),
+);
+
+const days = Array.from({ length: dayCount }, (_, i) => addDays(firstDay, i)).map((day) => ({
+  date: day,
+  items: appointments.filter((a) => dateIn(a.startsAt, timeZone) === day),
+}));
+
+const active = appointments.filter((a) => a.status === 'pending' || a.status === 'confirmed');
+const pending = appointments.filter((a) => a.status === 'pending');
+
+const url = (fecha: IsoDate, vista = view) =>
+  `/panel/agenda?${new URLSearchParams({ fecha, vista })}`;
+const step = view === 'semana' ? 7 : 1;
+const lastDay = addDays(firstDay, dayCount - 1);
+const heading =
+  view === 'semana'
+    ? `${formatShortDay(firstDay).day} ${formatShortDay(firstDay).month} – ${formatShortDay(lastDay).day} ${formatShortDay(lastDay).month}`
+    : capitalize(formatLongDate(date));
+const range = (start: Date, end: Date) =>
+  `${formatClock(timeIn(start, timeZone))}–${formatClock(timeIn(end, timeZone))}`;
+
+const navButton =
+  'grid size-9 place-items-center rounded-lg border border-line bg-surface text-muted hover:text-ink';
+---
+
+<PanelLayout title="Agenda">
+  <!-- Toolbar: navigation, date picker and view switch -->
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">{heading}</h1>
+      <p class="mt-1 text-sm text-muted">
+        {active.length} citas activas{pending.length > 0 && ` · ${pending.length} por confirmar`}
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <a href={url(addDays(date, -step))} class={navButton} aria-label="Anterior">
+        <Icon name="chevron-left" class="size-4" />
+      </a>
+      <a
+        href={url(today)}
+        class="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium hover:border-brand"
+      >
+        Hoy
+      </a>
+      <a href={url(addDays(date, step))} class={navButton} aria-label="Siguiente">
+        <Icon name="chevron-right" class="size-4" />
+      </a>
+
+      <!-- A plain GET form: works without JavaScript; the button submits it. -->
+      <form method="get" class="flex items-center gap-2">
+        <input type="hidden" name="vista" value={view} />
+        <label class="sr-only" for="fecha">
+          Ir a la fecha
+        </label>
+        <input
+          id="fecha"
+          name="fecha"
+          type="date"
+          value={date}
+          class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
+        />
+        <button class="cursor-pointer rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium hover:border-brand">
+          Ir
+        </button>
+      </form>
+
+      <div
+        class="flex rounded-lg border border-line bg-surface p-0.5 text-sm font-medium"
+        role="group"
+        aria-label="Vista"
+      >
+        {(['dia', 'semana'] as const).map((option) => (
+          <a
+            href={url(date, option)}
+            aria-current={view === option ? 'page' : undefined}
+            class:list={[
+              'rounded-md px-3 py-1',
+              view === option ? 'bg-brand text-on-brand' : 'text-muted hover:text-ink',
+            ]}
+          >
+            {option === 'dia' ? 'Día' : 'Semana'}
+          </a>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  {actionError && (
+    <p
+      role="alert"
+      class="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 font-medium text-red-800"
+    >
+      {actionError}
+    </p>
+  )}
+
+  <!-- Day view: one row per appointment with its actions. Week view: seven columns (stacked on phones). -->
+  {view === 'dia' ? (
+    <section class="mt-8" aria-label="Citas del día">
+      {appointments.length === 0 ? (
+        <p class="rounded-2xl border border-dashed border-line bg-surface p-10 text-center text-muted">
+          No hay citas este día.
+        </p>
+      ) : (
+        <ol class="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+          {appointments.map((appointment) => {
+            const allowed = nextStatuses(appointment.status, appointment.startsAt, now);
+            const canMove =
+              (appointment.status === 'pending' || appointment.status === 'confirmed') &&
+              appointment.startsAt > now;
+            const inactive = ['cancelled', 'no_show'].includes(appointment.status);
+            return (
+              <li
+                id={`cita-${appointment.id}`}
+                class:list={[
+                  'grid gap-3 p-4 sm:grid-cols-[7rem_1fr_auto] sm:items-center sm:p-5',
+                  inactive && 'bg-canvas/60 text-muted',
+                ]}
+              >
+                <p class="font-bold tabular-nums">
+                  {range(appointment.startsAt, appointment.endsAt)}
+                </p>
+                <div class="min-w-0">
+                  <p class="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`/panel/pacientes/${appointment.patientId}`}
+                      class:list={[
+                        'font-semibold hover:text-brand-strong',
+                        inactive && 'line-through',
+                      ]}
+                    >
+                      {appointment.patientName}
+                    </a>
+                    <StatusBadge status={appointment.status} />
+                  </p>
+                  <p class="text-sm">{appointment.serviceName}</p>
+                  <p class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
+                    <span class="flex items-center gap-1.5 break-all">
+                      <Icon name="mail" class="size-3.5 shrink-0" />
+                      {appointment.patientEmail}
+                    </span>
+                    {appointment.patientPhone && (
+                      <span class="flex items-center gap-1.5">
+                        <Icon name="phone" class="size-3.5 shrink-0" />
+                        {appointment.patientPhone}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <div class="flex flex-wrap gap-2 sm:justify-end">
+                  {canMove && (
+                    <a
+                      href={`/panel/citas/${appointment.id}/reprogramar`}
+                      class="rounded-lg border border-line px-3 py-1.5 text-sm font-medium hover:border-brand"
+                    >
+                      Reprogramar
+                    </a>
+                  )}
+                  {allowed.map((status) => (
+                    <form method="post">
+                      <input type="hidden" name="id" value={appointment.id} />
+                      <input type="hidden" name="status" value={status} />
+                      <button
+                        class:list={[
+                          'cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium',
+                          status === 'cancelled' || status === 'no_show'
+                            ? 'border border-line text-red-700 hover:border-red-300 hover:bg-red-50'
+                            : 'bg-brand text-on-brand hover:bg-brand-strong',
+                        ]}
+                      >
+                        {actionLabels[status]}
+                      </button>
+                    </form>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  ) : (
+    <section class="mt-8 grid gap-3 lg:grid-cols-7" aria-label="Citas de la semana">
+      {days.map(({ date: day, items }) => {
+        const { weekday, day: dayNumber } = formatShortDay(day);
+        return (
+          <div
+            class:list={[
+              'min-w-0 rounded-2xl border bg-surface p-3',
+              day === today ? 'border-brand' : 'border-line',
+            ]}
+          >
+            <a
+              href={url(day, 'dia')}
+              class="flex items-baseline justify-between gap-2 px-1 hover:text-brand-strong"
+            >
+              <span class="text-sm font-semibold capitalize">{weekday}</span>
+              <span class="text-lg font-bold">{dayNumber}</span>
+            </a>
+            {items.length === 0 ? (
+              <p class="mt-3 px-1 text-xs text-muted">Sin citas</p>
+            ) : (
+              <ul class="mt-3 space-y-1.5">
+                {items.map((item) => (
+                  <li>
+                    <a
+                      href={`${url(day, 'dia')}#cita-${item.id}`}
+                      class:list={[
+                        'block rounded-lg border-l-4 bg-canvas px-2 py-1.5 text-xs hover:bg-brand-soft',
+                        item.status === 'pending' && 'border-amber-400',
+                        item.status === 'confirmed' && 'border-emerald-500',
+                        item.status === 'completed' && 'border-sky-400',
+                        (item.status === 'cancelled' || item.status === 'no_show') &&
+                          'border-slate-300 text-muted line-through',
+                      ]}
+                    >
+                      <span class="font-semibold tabular-nums">
+                        {formatClock(timeIn(item.startsAt, timeZone))}
+                      </span>{' '}
+                      <span class="block truncate">{item.patientName}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  )}
+</PanelLayout>
