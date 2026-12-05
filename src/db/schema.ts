@@ -219,6 +219,22 @@ export const outboxEmails = pgTable(
   ],
 );
 
+/**
+ * Request counters for rate limiting, one row per client, action and time
+ * window. They live in the database because Vercel runs many short-lived
+ * function instances: a counter in memory would reset and never be shared.
+ */
+export const rateLimits = pgTable(
+  'rate_limits',
+  {
+    /** `<action>:<hash of the client's IP>:<window number>`; never the IP itself. */
+    key: text().primaryKey(),
+    hits: integer().notNull(),
+    expiresAt: instant().notNull(),
+  },
+  (table) => [index('rate_limits_expires_at_idx').on(table.expiresAt)],
+);
+
 export type EmailKind = (typeof emailKind.enumValues)[number];
 export type StaffUser = typeof staffUsers.$inferSelect;
 export type Service = typeof services.$inferSelect;

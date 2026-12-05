@@ -145,14 +145,17 @@ export async function hasDemoData(db: Db): Promise<boolean> {
   return (row?.total ?? 0) > 0;
 }
 
-/** Deletes every row and inserts the demo data again, in one transaction. */
+/**
+ * Deletes every row and inserts the demo data again, in one transaction.
+ * Rate-limit counters go too: a fresh demo starts with nobody blocked.
+ */
 export async function seedDemoData(db: Db, now: Date = new Date()): Promise<void> {
   const { timeZone } = clinic;
   const today = todayIn(timeZone, now);
 
   await db.transaction(async (tx) => {
     await tx.execute(
-      sql`truncate table outbox_emails, appointments, patients, time_off, business_hours, services restart identity`,
+      sql`truncate table outbox_emails, appointments, patients, time_off, business_hours, services, rate_limits restart identity`,
     );
 
     const serviceRows = await tx.insert(services).values(demoServices).returning();
