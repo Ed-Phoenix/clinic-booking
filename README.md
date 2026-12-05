@@ -51,6 +51,12 @@ Every email (confirmation, reminder, cancellation, change of time) is written to
 
 Vercel Cron calls `GET /api/cron/nightly` once a day at 03:00 Mexico City time (`vercel.json`). It resets the demo data, removes expired sessions and queues tomorrow's reminders (at most one per appointment, enforced by a partial unique index). The endpoint only runs with `Authorization: Bearer <CRON_SECRET>`, which Vercel sends when the `CRON_SECRET` environment variable is set; without it, it refuses every request.
 
+## Reports
+
+`/panel/reportes` summarizes the last 4 or 8 weeks: appointments attended, estimated revenue, no-show and cancellation rates, appointments per week and the most requested services. PostgreSQL does the counting (`GROUP BY` with `FILTER` clauses, weeks cut with `date_trunc` in the clinic's time zone), so the page receives a few summary rows, not every appointment. The charts are plain HTML and CSS rendered on the server, with no chart library, and each one has a table view.
+
+Revenue is an estimate: appointments do not store the price they were booked at, so it uses each service's current price. A real system would copy the price onto the appointment when it is booked.
+
 ## Scripts
 
 | Command                | What it does                                                                                   |
