@@ -18,6 +18,16 @@ export function dateIn(instant: Date, timeZone: string): IsoDate {
   return todayIn(timeZone, instant);
 }
 
+/** The wall-clock time of an instant in the given time zone, `HH:MM`. */
+export function timeIn(instant: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(instant);
+}
+
 /** Adds (or subtracts) whole days to a calendar date. */
 export function addDays(date: IsoDate, days: number): IsoDate {
   const result = new Date(`${date}T00:00:00Z`);

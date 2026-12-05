@@ -1,0 +1,98 @@
+---
+import { Font } from 'astro:assets';
+import DemoBanner from '../components/DemoBanner.astro';
+import Icon, { type IconName } from '../components/Icon.astro';
+import { clinic } from '../config/clinic';
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+const user = Astro.locals.user;
+const path = Astro.url.pathname;
+
+const links: { href: string; label: string; icon: IconName }[] = [
+  { href: '/panel/agenda', label: 'Agenda', icon: 'calendar' },
+  { href: '/panel/pacientes', label: 'Pacientes', icon: 'users' },
+  { href: '/panel/configuracion', label: 'Configuración', icon: 'settings' },
+];
+---
+
+<!doctype html>
+<html lang="es-MX">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Panel · {clinic.name}</title>
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <Font cssVariable="--font-jakarta" preload />
+  </head>
+  <body class="min-h-screen bg-canvas font-sans text-ink antialiased">
+    <DemoBanner />
+    <div class="lg:grid lg:min-h-[calc(100vh-2.5rem)] lg:grid-cols-[15rem_1fr]">
+      <!-- Sidebar on large screens; a top bar with a scrollable nav on phones. -->
+      <aside class="border-b border-line bg-surface lg:border-r lg:border-b-0">
+        <div class="flex items-center justify-between gap-3 px-4 py-4 lg:block lg:px-5 lg:py-6">
+          <a href="/panel/agenda" class="block">
+            <span class="block font-bold tracking-tight">{clinic.name}</span>
+            <span class="block text-xs text-muted">Panel del consultorio</span>
+          </a>
+          {user && (
+            <form method="post" action="/panel/salir" class="lg:hidden">
+              <button class="cursor-pointer text-sm font-medium text-muted hover:text-ink">
+                Salir
+              </button>
+            </form>
+          )}
+        </div>
+        {user && (
+          <nav aria-label="Panel" class="overflow-x-auto px-2 pb-2 lg:px-3">
+            <ul class="flex gap-1 lg:flex-col">
+              {links.map(({ href, label, icon }) => {
+                const current = path.startsWith(href);
+                return (
+                  <li>
+                    <a
+                      href={href}
+                      aria-current={current ? 'page' : undefined}
+                      class:list={[
+                        'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors',
+                        current
+                          ? 'bg-brand-soft text-brand-strong'
+                          : 'text-muted hover:bg-canvas hover:text-ink',
+                      ]}
+                    >
+                      <Icon name={icon} class="size-4" />
+                      {label}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
+        {user && (
+          <div class="hidden border-t border-line px-5 py-5 text-sm lg:mt-6 lg:block">
+            <p class="font-medium">{user.fullName}</p>
+            <p class="truncate text-muted">{user.email}</p>
+            <div class="mt-4 flex items-center gap-4">
+              <a href="/" class="text-muted hover:text-ink">
+                Ver sitio
+              </a>
+              <form method="post" action="/panel/salir">
+                <button class="cursor-pointer font-medium text-muted hover:text-ink">Salir</button>
+              </form>
+            </div>
+          </div>
+        )}
+      </aside>
+
+      <main id="main" class="min-w-0 px-4 py-8 sm:px-6 lg:px-10">
+        <slot />
+      </main>
+    </div>
+  </body>
+</html>

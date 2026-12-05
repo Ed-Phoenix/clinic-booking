@@ -4,7 +4,7 @@ import ButtonLink from '../../components/ButtonLink.astro';
 import Icon from '../../components/Icon.astro';
 import { clinic } from '../../config/clinic';
 import { findAppointmentByTokenHash } from '../../db/queries/booking';
-import type { AppointmentStatus } from '../../db/schema';
+import { statusLabels } from '../../lib/appointment-status';
 import {
   capitalize,
   formatClock,
@@ -45,14 +45,6 @@ if (!appointment) Astro.response.status = 404;
 const isNew = Astro.url.searchParams.has('nueva');
 const justCancelled = Astro.url.searchParams.has('cancelada');
 const now = new Date();
-
-const statusLabels: Record<AppointmentStatus, { text: string; class: string }> = {
-  pending: { text: 'Pendiente', class: 'bg-amber-100 text-amber-900' },
-  confirmed: { text: 'Confirmada', class: 'bg-emerald-100 text-emerald-900' },
-  cancelled: { text: 'Cancelada', class: 'bg-slate-200 text-slate-800' },
-  completed: { text: 'Atendida', class: 'bg-sky-100 text-sky-900' },
-  no_show: { text: 'No asistió', class: 'bg-slate-200 text-slate-800' },
-};
 
 const canCancel =
   appointment !== undefined &&

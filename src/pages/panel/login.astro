@@ -1,0 +1,85 @@
+---
+import { actions, isInputError } from 'astro:actions';
+import { demoStaff } from '../../config/demo';
+import PanelLayout from '../../layouts/PanelLayout.astro';
+
+export const prerender = false;
+
+/** Only return to pages inside the panel: an open redirect could send users anywhere. */
+function safeReturnPath(value: string | null): string {
+  return value && value.startsWith('/panel/') && !value.startsWith('//') ? value : '/panel/agenda';
+}
+const returnTo = safeReturnPath(Astro.url.searchParams.get('volver'));
+
+let error: string | null = null;
+let email = '';
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  email = String(formData.get('email') ?? '');
+  const result = await Astro.callAction(actions.panel.login, formData);
+  if (!result.error) return Astro.redirect(returnTo, 303);
+  error = isInputError(result.error) ? 'Escribe tu correo y tu contraseña.' : result.error.message;
+  Astro.response.status = result.error.status;
+}
+
+const inputClass =
+  'mt-1.5 block w-full rounded-xl border border-line bg-surface px-4 py-3 focus:border-brand focus:outline-none';
+---
+
+<PanelLayout title="Entrar">
+  <div class="mx-auto max-w-md py-8">
+    <h1 class="text-3xl font-extrabold tracking-tight">Entrar al panel</h1>
+    <p class="mt-2 text-muted">Agenda, pacientes y configuración del consultorio.</p>
+
+    <!-- The demo account is public on purpose: anyone can try the panel. -->
+    <div class="mt-6 rounded-2xl border border-notice-line bg-notice p-4 text-sm text-notice-ink">
+      <p class="font-semibold">Cuenta de demostración</p>
+      <p class="mt-1">
+        Correo: <code class="font-semibold">{demoStaff.email}</code>
+        <br />
+        Contraseña: <code class="font-semibold">{demoStaff.password}</code>
+      </p>
+    </div>
+
+    <form method="post" class="mt-8 space-y-5 rounded-2xl border border-line bg-surface p-6">
+      {error && (
+        <p role="alert" class="rounded-xl bg-red-50 p-3 text-sm font-medium text-red-800">
+          {error}
+        </p>
+      )}
+      <div>
+        <label for="email" class="text-sm font-semibold">
+          Correo
+        </label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          required
+          value={email}
+          class={inputClass}
+        />
+      </div>
+      <div>
+        <label for="password" class="text-sm font-semibold">
+          Contraseña
+        </label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+          class={inputClass}
+        />
+      </div>
+      <button
+        type="submit"
+        class="w-full cursor-pointer rounded-full bg-brand px-6 py-3 font-semibold text-on-brand transition-colors hover:bg-brand-strong"
+      >
+        Entrar
+      </button>
+    </form>
+  </div>
+</PanelLayout>

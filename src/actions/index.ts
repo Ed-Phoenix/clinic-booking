@@ -11,6 +11,7 @@ import {
 import { availableSlots, bookingRules } from '../lib/slots';
 import { addDays, todayIn, zonedTimeToUtc } from '../lib/time';
 import { createManageToken, hashToken, isWellFormedToken } from '../lib/tokens';
+import { panel } from './panel';
 
 /*
  * Server actions: typed functions that HTML forms post to. Astro validates
@@ -57,6 +58,9 @@ const bookingInput = z.object({
 });
 
 export const server = {
+  // Staff panel actions, called as `actions.panel.<name>`.
+  panel,
+
   book: defineAction({
     accept: 'form',
     input: bookingInput,

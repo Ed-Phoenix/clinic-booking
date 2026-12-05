@@ -1,0 +1,19 @@
+---
+import type { AppointmentStatus } from '../db/schema';
+import { statusLabels } from '../lib/appointment-status';
+
+interface Props {
+  status: AppointmentStatus;
+}
+
+const { text, class: colors } = statusLabels[Astro.props.status];
+---
+
+<span
+  class:list={[
+    'inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap',
+    colors,
+  ]}
+>
+  {text}
+</span>
