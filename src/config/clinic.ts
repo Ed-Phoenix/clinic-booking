@@ -5,10 +5,10 @@
  * person's practice.
  */
 export const clinic = {
-  name: 'Consultorio Tilia',
+  name: 'Consultorio Pulso Claro',
   specialty: 'Medicina general',
   city: 'San Luis Potosí, S.L.P.',
-  address: 'Av. de los Tilos 120, Centro',
+  address: 'Calle del Pulso 120, Centro',
 
   /**
    * Every date and time the patient or the staff sees is in this time zone.
