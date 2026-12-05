@@ -96,8 +96,16 @@ function demoEmail(fullName: string): string {
 const weekdaySlots = ['09:00', '10:00', '11:00', '12:30', '16:00', '17:00', '18:00'];
 const saturdaySlots = ['09:00', '10:00', '11:00', '12:00'];
 
-const DAYS_BACK = 14;
+/** Eight weeks of history, enough for the reports to show a trend. */
+const DAYS_BACK = 56;
 const DAYS_AHEAD = 10;
+
+/**
+ * Which service each booked slot gets, as indexes into `demoServices`:
+ * general consultations are the most common, certificates the least. Not
+ * derived from the hash alone, which also decides which slots stay empty.
+ */
+const serviceMix = [0, 1, 0, 2, 0, 1, 3];
 
 /** Deterministic "random" number for a slot, so every reset produces the same pattern. */
 function slotHash(dayOffset: number, slotIndex: number): number {
@@ -174,10 +182,12 @@ export async function seedDemoData(db: Db, now: Date = new Date()): Promise<void
         const hash = slotHash(dayOffset, slotIndex);
         const startsAt = zonedTimeToUtc(date, slot, timeZone);
         const isPast = startsAt < now;
-        // The past looks busy; the future keeps free slots to book.
-        if (isPast ? hash % 4 === 0 : hash % 3 !== 0) return;
+        // The past looks busy, and busier lately (the practice is growing);
+        // the future keeps free slots to book.
+        const quieterBack = Math.floor(-dayOffset / 21);
+        if (isPast ? hash % 4 === 0 || hash % 7 < quieterBack : hash % 3 !== 0) return;
 
-        const service = serviceRows[hash % serviceRows.length]!;
+        const service = serviceRows[serviceMix[(hash + slotIndex) % serviceMix.length]!]!;
         const patient = patientRows[(rows.length * 5) % patientRows.length]!;
         rows.push({
           patientId: patient.id,
