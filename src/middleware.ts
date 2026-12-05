@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { findUserBySessionToken, SESSION_COOKIE } from './db/queries/auth';
+import { SESSION_COOKIE } from './lib/session';
 
 /*
  * Runs before every on-demand request. For the staff panel (and for actions,
@@ -19,7 +19,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (context.isPrerendered || !needsUser(pathname)) return next();
 
   const token = context.cookies.get(SESSION_COOKIE)?.value;
-  context.locals.user = token ? await findUserBySessionToken(token, new Date()) : null;
+  if (token) {
+    // Imported here, not at the top: the middleware also runs while prerendering
+    // static pages at build time, where there is no database (or DATABASE_URL).
+    const { findUserBySessionToken } = await import('./db/queries/auth');
+    context.locals.user = await findUserBySessionToken(token, new Date());
+  }
 
   if (pathname.startsWith('/panel')) {
     const isLogin = pathname === LOGIN_PATH;

@@ -1,11 +1,10 @@
 import { and, eq, gt, lt, sql } from 'drizzle-orm';
+import { SESSION_HOURS } from '../../lib/session';
 import { createManageToken, hashToken } from '../../lib/tokens';
 import { db } from '../client';
 import { sessions, staffUsers } from '../schema';
 
-/** How long a login lasts. */
-export const SESSION_HOURS = 8;
-export const SESSION_COOKIE = 'pulso_session';
+export { SESSION_COOKIE } from '../../lib/session';
 
 export async function findStaffByEmail(email: string) {
   const [user] = await db
