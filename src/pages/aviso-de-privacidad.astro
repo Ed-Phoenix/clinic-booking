@@ -1,0 +1,64 @@
+---
+import { clinic } from '../config/clinic';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+/*
+ * A simplified privacy notice in the spirit of Mexico's data protection law
+ * (LFPDPPP). The practice is fictitious, so this is an example of what a real
+ * practice would publish, not legal advice.
+ */
+const sections = [
+  {
+    title: '¿Qué datos recabamos?',
+    body: [
+      'Para agendar una cita solo pedimos tu nombre, tu correo electrónico y, si decides darlo, un número de teléfono.',
+      'No pedimos el motivo de tu consulta ni ningún otro dato de salud. Esa información se trata en persona, durante la consulta.',
+    ],
+  },
+  {
+    title: '¿Para qué los usamos?',
+    body: [
+      'Para registrar tu cita, enviarte la confirmación y un recordatorio, y avisarte si hay algún cambio.',
+      'No los usamos con fines publicitarios ni los vendemos o compartimos con terceros.',
+    ],
+  },
+  {
+    title: '¿Cuánto tiempo los conservamos?',
+    body: [
+      'Mientras tengas citas activas y el tiempo que exija la ley después de tu última visita. En esta demostración, todos los datos se borran periódicamente.',
+    ],
+  },
+  {
+    title: 'Tus derechos ARCO',
+    body: [
+      'Puedes pedir el acceso, la rectificación o la cancelación de tus datos, u oponerte a su uso. En un consultorio real, aquí se indicaría el correo y el procedimiento para hacerlo.',
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title="Aviso de privacidad"
+  description="Qué datos personales recaba el consultorio al agendar una cita y para qué los usa."
+>
+  <article class="mx-auto max-w-3xl px-4 py-16 sm:px-6 md:py-24">
+    <h1 class="text-4xl font-extrabold tracking-tight">Aviso de privacidad</h1>
+    <p class="mt-6 rounded-2xl border border-notice-line bg-notice p-5 text-sm text-notice-ink">
+      Este es un aviso de ejemplo: {clinic.name} es un consultorio ficticio creado para demostrar un
+      sistema de citas. No ingreses datos reales.
+    </p>
+
+    <div class="mt-10 space-y-10">
+      {sections.map(({ title, body }) => (
+        <section>
+          <h2 class="text-xl font-bold">{title}</h2>
+          <div class="mt-3 space-y-3 text-muted">
+            {body.map((paragraph) => (
+              <p>{paragraph}</p>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  </article>
+</BaseLayout>
