@@ -167,8 +167,10 @@ const inputClass =
                   // Read after the visible "lun 7 dic", so the accessible name contains
                   // what is on screen (voice control users say what they see).
                   const extra = `, ${free === 0 ? 'sin horarios' : free === 1 ? '1 horario libre' : `${free} horarios libres`}`;
+                  // `relative` keeps the visually hidden text inside the chip: positioned
+                  // against the page, it would escape the scrolling row and widen the page.
                   const chip =
-                    'flex w-16 shrink-0 flex-col items-center rounded-xl border py-2.5 text-center';
+                    'relative flex w-16 shrink-0 flex-col items-center rounded-xl border py-2.5 text-center';
                   return (
                     <li>
                       {free > 0 ? (
