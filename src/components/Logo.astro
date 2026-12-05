@@ -1,0 +1,14 @@
+---
+import { clinic } from '../config/clinic';
+---
+
+<a href="/" class="flex items-center gap-3">
+  <svg class="size-9 shrink-0" viewBox="0 0 32 32" aria-hidden="true">
+    <rect width="32" height="32" rx="8" class="fill-brand"></rect>
+    <path class="fill-on-brand" d="M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z"></path>
+  </svg>
+  <span class="leading-tight">
+    <span class="block font-bold tracking-tight">{clinic.name}</span>
+    <span class="block text-xs text-muted">{clinic.specialty}</span>
+  </span>
+</a>

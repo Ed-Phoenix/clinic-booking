@@ -1,12 +1,19 @@
 ---
+import { Font } from 'astro:assets';
+import DemoBanner from '../components/DemoBanner.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import { clinic } from '../config/clinic';
 import '../styles/global.css';
 
 interface Props {
-  title: string;
+  /** Page title; the practice name is appended unless it is the home page. */
+  title?: string;
   description: string;
 }
 
 const { title, description } = Astro.props;
+const fullTitle = title ? `${title} · ${clinic.name}` : `${clinic.name} · ${clinic.specialty}`;
 ---
 
 <!doctype html>
@@ -14,14 +21,27 @@ const { title, description } = Astro.props;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
+    <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <!-- A demo with made-up data: keep it out of search results. -->
     <meta name="robots" content="noindex" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="generator" content={Astro.generator} />
+    <Font cssVariable="--font-jakarta" preload />
   </head>
-  <body class="min-h-screen bg-white text-slate-900 antialiased">
-    <slot />
+  <body class="flex min-h-screen flex-col bg-canvas font-sans text-ink antialiased">
+    <a
+      href="#main"
+      class="sr-only rounded-full bg-brand px-4 py-2 text-on-brand focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50"
+    >
+      Saltar al contenido
+    </a>
+    <DemoBanner />
+    <Header />
+    <main id="main" class="flex-1">
+      <slot />
+    </main>
+    <Footer />
   </body>
 </html>

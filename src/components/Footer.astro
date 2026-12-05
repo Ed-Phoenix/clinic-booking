@@ -1,0 +1,32 @@
+---
+import { author, clinic } from '../config/clinic';
+import Logo from './Logo.astro';
+---
+
+<footer class="border-t border-line bg-surface">
+  <div class="mx-auto grid max-w-6xl gap-8 px-4 py-10 text-sm sm:px-6 md:grid-cols-[1fr_auto] md:items-end">
+    <div class="space-y-3">
+      <Logo />
+      <p class="text-muted">
+        {clinic.address}, {clinic.city}. Consultorio y dirección ficticios.
+      </p>
+    </div>
+
+    <div class="space-y-2 md:text-right">
+      <p>
+        <a href="/aviso-de-privacidad" class="font-medium hover:text-brand-strong">
+          Aviso de privacidad
+        </a>
+      </p>
+      <p class="text-muted">
+        Demo desarrollada por
+        <a
+          href={author.contactUrl}
+          class="font-medium text-ink underline decoration-line underline-offset-4 hover:decoration-brand"
+        >
+          {author.name}
+        </a>
+      </p>
+    </div>
+  </div>
+</footer>

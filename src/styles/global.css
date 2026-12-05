@@ -1,1 +1,44 @@
 @import 'tailwindcss';
+
+/*
+ * Design tokens. Tailwind turns each `--color-*` into utilities such as
+ * `bg-brand` or `text-muted`, so components never hard-code a hex value.
+ * Teal reads as calm and clinical; every text color passes WCAG AA contrast
+ * on the backgrounds it is used on.
+ */
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f6f8f7;
+  --color-surface: #ffffff;
+  --color-ink: #10231f;
+  --color-muted: #4b5d58;
+  --color-line: #dbe4e1;
+
+  --color-brand: #0f766e;
+  --color-brand-strong: #115e59;
+  --color-brand-soft: #e2f1ee;
+  --color-on-brand: #ffffff;
+
+  --color-notice: #fff7e0;
+  --color-notice-line: #f1dfa6;
+  --color-notice-ink: #6b4e00;
+}
+
+@layer base {
+  html {
+    /* In-page links stop below the sticky header instead of under it. */
+    scroll-padding-top: 5rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}

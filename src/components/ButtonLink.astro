@@ -1,0 +1,31 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+interface Props extends HTMLAttributes<'a'> {
+  variant?: 'primary' | 'secondary';
+  size?: 'md' | 'lg';
+}
+
+const { variant = 'primary', size = 'md', class: className, ...attributes } = Astro.props;
+
+const variants = {
+  primary: 'bg-brand text-on-brand hover:bg-brand-strong',
+  secondary: 'border border-line bg-surface text-ink hover:border-brand hover:text-brand-strong',
+};
+const sizes = {
+  md: 'px-4 py-2.5 text-sm',
+  lg: 'px-6 py-3.5 text-base',
+};
+---
+
+<a
+  class:list={[
+    'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-colors',
+    variants[variant],
+    sizes[size],
+    className,
+  ]}
+  {...attributes}
+>
+  <slot />
+</a>

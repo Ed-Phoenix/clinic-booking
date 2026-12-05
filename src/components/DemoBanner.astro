@@ -1,0 +1,25 @@
+---
+import { author, clinic } from '../config/clinic';
+---
+
+<!--
+  Always visible, on every page: nobody should mistake the demo for a real
+  practice, and business owners who like it can reach the author.
+-->
+<aside
+  aria-label="Aviso de demostración"
+  class="border-b border-notice-line bg-notice text-sm text-notice-ink"
+>
+  <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-2 text-center sm:px-6">
+    <p>
+      <strong class="font-semibold">Demo:</strong>
+      {clinic.name} es ficticio y todos los datos son de ejemplo. Pruébalo con confianza.
+    </p>
+    <a
+      href={author.contactUrl}
+      class="font-semibold underline decoration-notice-ink/40 underline-offset-4 hover:decoration-notice-ink"
+    >
+      ¿Quieres un sistema así para tu negocio?
+    </a>
+  </div>
+</aside>
