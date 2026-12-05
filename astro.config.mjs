@@ -1,5 +1,5 @@
 // @ts-check
-import { defineConfig } from 'astro/config';
+import { defineConfig, envField } from 'astro/config';
 
 import vercel from '@astrojs/vercel';
 import tailwindcss from '@tailwindcss/vite';
@@ -25,6 +25,14 @@ export default defineConfig({
    * `export const prerender = false` and runs as a Vercel function.
    */
   adapter: vercel(),
+
+  // Type-safe environment variables, validated by Astro. DATABASE_URL is a
+  // secret: it is only readable on the server and never reaches the browser.
+  env: {
+    schema: {
+      DATABASE_URL: envField.string({ context: 'server', access: 'secret' }),
+    },
+  },
 
   vite: {
     plugins: [tailwindcss()],

@@ -1,0 +1,21 @@
+# Local PostgreSQL for development. Production uses Neon (see README).
+# Start it with `docker compose up -d`; stop it with `docker compose down`.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: clinic
+      POSTGRES_PASSWORD: clinic
+      POSTGRES_DB: clinic
+    ports:
+      - '5432:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U clinic -d clinic']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  db-data:
