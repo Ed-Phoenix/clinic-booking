@@ -144,7 +144,7 @@ export async function seedDemoData(db: Db, now: Date = new Date()): Promise<void
 
   await db.transaction(async (tx) => {
     await tx.execute(
-      sql`truncate table appointments, patients, time_off, business_hours, services restart identity`,
+      sql`truncate table outbox_emails, appointments, patients, time_off, business_hours, services restart identity`,
     );
 
     const serviceRows = await tx.insert(services).values(demoServices).returning();

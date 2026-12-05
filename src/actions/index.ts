@@ -8,6 +8,7 @@ import {
   getBookableServices,
   isSlotTakenError,
 } from '../db/queries/booking';
+import { confirmationEmail } from '../lib/emails';
 import { availableSlots, bookingRules } from '../lib/slots';
 import { addDays, todayIn, zonedTimeToUtc } from '../lib/time';
 import { createManageToken, hashToken, isWellFormedToken } from '../lib/tokens';
@@ -64,7 +65,7 @@ export const server = {
   book: defineAction({
     accept: 'form',
     input: bookingInput,
-    handler: async (input) => {
+    handler: async (input, context) => {
       const now = new Date();
       const { timeZone } = clinic;
 
@@ -105,16 +106,30 @@ export const server = {
       }
 
       const { token, hash } = createManageToken();
-      try {
-        await createBooking({
-          serviceId: service.id,
+      const confirmation = confirmationEmail(
+        {
+          patientName: input.fullName,
+          patientEmail: input.email,
+          serviceName: service.name,
+          durationMinutes: service.durationMinutes,
+          priceCents: service.priceCents,
           startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          fullName: input.fullName,
-          email: input.email,
-          phone: input.phone ?? null,
-          manageTokenHash: hash,
-        });
+        },
+        new URL(`/cita/${token}`, context.url.origin).href,
+      );
+      try {
+        await createBooking(
+          {
+            serviceId: service.id,
+            startsAt: slot.startsAt,
+            endsAt: slot.endsAt,
+            fullName: input.fullName,
+            email: input.email,
+            phone: input.phone ?? null,
+            manageTokenHash: hash,
+          },
+          confirmation,
+        );
       } catch (error) {
         // Someone else booked an overlapping slot between our check and our
         // insert: the database's exclusion constraint stopped the second one.

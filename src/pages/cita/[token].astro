@@ -85,7 +85,13 @@ const local = (instant: Date) =>
             <h1 class="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl">
               ¡Tu cita está confirmada!
             </h1>
-            <p class="mt-3 text-lg text-muted">Te esperamos. Llega 10 minutos antes.</p>
+            <p class="mt-3 text-lg text-muted">
+              Te enviamos los detalles a {maskEmail(appointment.patientEmail)}.
+            </p>
+            <p class="mx-auto mt-4 max-w-md rounded-xl border border-notice-line bg-notice p-3 text-sm text-notice-ink">
+              En esta demo el correo no sale: puedes verlo en el buzón del panel del consultorio.
+              Los datos de la demo se reinician cada noche.
+            </p>
           </div>
         ) : (
           <h1 class="text-3xl font-extrabold tracking-tight sm:text-4xl">

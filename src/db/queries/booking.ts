@@ -1,5 +1,7 @@
 import { and, asc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
+import { cancellationEmail, type OutgoingEmail } from '../../lib/emails';
 import { db } from '../client';
+import { getEmailData, recordEmail } from './outbox';
 import {
   appointments,
   businessHours,
@@ -62,19 +64,23 @@ export function isSlotTakenError(error: unknown): boolean {
 }
 
 /**
- * Creates the patient (or reuses the one with the same email) and the
- * appointment, in one transaction. Throws when the slot was taken in the
- * meantime: check it with `isSlotTakenError`.
+ * Creates the patient (or reuses the one with the same email), the
+ * appointment and its confirmation email, in one transaction: either all
+ * three exist or none does. Throws when the slot was taken in the meantime:
+ * check it with `isSlotTakenError`.
  */
-export async function createBooking(booking: {
-  serviceId: number;
-  startsAt: Date;
-  endsAt: Date;
-  fullName: string;
-  email: string;
-  phone: string | null;
-  manageTokenHash: string;
-}): Promise<void> {
+export async function createBooking(
+  booking: {
+    serviceId: number;
+    startsAt: Date;
+    endsAt: Date;
+    fullName: string;
+    email: string;
+    phone: string | null;
+    manageTokenHash: string;
+  },
+  confirmation: OutgoingEmail,
+): Promise<void> {
   await db.transaction(async (tx) => {
     // Upsert by email. An existing patient's name and phone are kept on
     // purpose: otherwise anyone who knows an email could overwrite them.
@@ -88,14 +94,20 @@ export async function createBooking(booking: {
     const patientId = rows[0]?.id;
     if (patientId === undefined) throw new Error('Patient upsert returned no id');
 
-    await tx.insert(appointments).values({
-      patientId,
-      serviceId: booking.serviceId,
-      startsAt: booking.startsAt,
-      endsAt: booking.endsAt,
-      status: 'confirmed',
-      manageTokenHash: booking.manageTokenHash,
-    });
+    const [appointment] = await tx
+      .insert(appointments)
+      .values({
+        patientId,
+        serviceId: booking.serviceId,
+        startsAt: booking.startsAt,
+        endsAt: booking.endsAt,
+        status: 'confirmed',
+        manageTokenHash: booking.manageTokenHash,
+      })
+      .returning({ id: appointments.id });
+    if (!appointment) throw new Error('Appointment insert returned no id');
+
+    await recordEmail(tx, appointment.id, confirmation);
   });
 }
 
@@ -121,21 +133,28 @@ export async function findAppointmentByTokenHash(tokenHash: string) {
 }
 
 /**
- * Cancels an upcoming, active appointment. Returns false when there was
- * nothing to cancel (unknown link, already cancelled, or already started).
- * The conditions live in the UPDATE itself, so two clicks cannot race.
+ * Cancels an upcoming, active appointment and records the cancellation
+ * email, in one transaction. Returns false when there was nothing to cancel
+ * (unknown link, already cancelled, or already started). The conditions live
+ * in the UPDATE itself, so two clicks cannot race.
  */
 export async function cancelAppointmentByTokenHash(tokenHash: string, now: Date): Promise<boolean> {
-  const updated = await db
-    .update(appointments)
-    .set({ status: 'cancelled' })
-    .where(
-      and(
-        eq(appointments.manageTokenHash, tokenHash),
-        inArray(appointments.status, activeStatuses),
-        gt(appointments.startsAt, now),
-      ),
-    )
-    .returning({ id: appointments.id });
-  return updated.length > 0;
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(appointments)
+      .set({ status: 'cancelled' })
+      .where(
+        and(
+          eq(appointments.manageTokenHash, tokenHash),
+          inArray(appointments.status, activeStatuses),
+          gt(appointments.startsAt, now),
+        ),
+      )
+      .returning({ id: appointments.id });
+    if (!updated) return false;
+
+    const data = await getEmailData(tx, updated.id);
+    if (data) await recordEmail(tx, updated.id, cancellationEmail(data, 'patient'));
+    return true;
+  });
 }

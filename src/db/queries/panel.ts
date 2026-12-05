@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { isAfterStartOnly, statusesThatCanBecome } from '../../lib/appointment-status';
+import { cancellationEmail, rescheduleEmail } from '../../lib/emails';
 import { db } from '../client';
 import {
   appointments,
@@ -10,6 +11,7 @@ import {
   type AppointmentStatus,
 } from '../schema';
 import { activeStatuses } from './booking';
+import { getEmailData, recordEmail } from './outbox';
 
 /* Queries for the staff panel. Every function here assumes a logged-in user. */
 
@@ -60,18 +62,27 @@ export async function setAppointmentStatus(
   const timeRule = isAfterStartOnly(next)
     ? lt(appointments.startsAt, now)
     : gt(appointments.startsAt, now);
-  const updated = await db
-    .update(appointments)
-    .set({ status: next })
-    .where(
-      and(
-        eq(appointments.id, id),
-        inArray(appointments.status, statusesThatCanBecome(next)),
-        timeRule,
-      ),
-    )
-    .returning({ id: appointments.id });
-  return updated.length > 0;
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(appointments)
+      .set({ status: next })
+      .where(
+        and(
+          eq(appointments.id, id),
+          inArray(appointments.status, statusesThatCanBecome(next)),
+          timeRule,
+        ),
+      )
+      .returning({ id: appointments.id });
+    if (!updated) return false;
+
+    // Only a cancellation is news for the patient; the other changes are internal.
+    if (next === 'cancelled') {
+      const data = await getEmailData(tx, id);
+      if (data) await recordEmail(tx, id, cancellationEmail(data, 'clinic'));
+    }
+    return true;
+  });
 }
 
 /** Busy periods for rescheduling: everyone else's active appointments. */
@@ -89,25 +100,34 @@ export async function getBusyExcept(appointmentId: number, from: Date, to: Date)
     );
 }
 
-/** Moves an active, upcoming appointment. The exclusion constraint still guards overlaps. */
+/**
+ * Moves an active, upcoming appointment and records the email that tells the
+ * patient, in one transaction. The exclusion constraint still guards overlaps.
+ */
 export async function rescheduleAppointment(
   id: number,
   startsAt: Date,
   endsAt: Date,
   now: Date,
 ): Promise<boolean> {
-  const updated = await db
-    .update(appointments)
-    .set({ startsAt, endsAt })
-    .where(
-      and(
-        eq(appointments.id, id),
-        inArray(appointments.status, activeStatuses),
-        gt(appointments.startsAt, now),
-      ),
-    )
-    .returning({ id: appointments.id });
-  return updated.length > 0;
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(appointments)
+      .set({ startsAt, endsAt })
+      .where(
+        and(
+          eq(appointments.id, id),
+          inArray(appointments.status, activeStatuses),
+          gt(appointments.startsAt, now),
+        ),
+      )
+      .returning({ id: appointments.id });
+    if (!updated) return false;
+
+    const data = await getEmailData(tx, id);
+    if (data) await recordEmail(tx, id, rescheduleEmail(data));
+    return true;
+  });
 }
 
 /** Patients with their visit counts, last visit and next appointment; optionally filtered. */

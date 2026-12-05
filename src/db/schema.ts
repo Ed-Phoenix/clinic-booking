@@ -181,6 +181,45 @@ export const sessions = pgTable(
   (table) => [index('sessions_user_id_idx').on(table.userId)],
 );
 
+export const emailKind = pgEnum('email_kind', [
+  'confirmation',
+  'reminder',
+  'cancellation',
+  'reschedule',
+]);
+
+/**
+ * Outbox: every email the system decides to send is first written here, in
+ * the same transaction as the change that caused it (a booking, a
+ * cancellation...). If the transaction rolls back, no email exists; if it
+ * commits, the email cannot be lost. A real deployment would have a worker
+ * hand pending rows to an email provider and fill `sentAt`; this demo stops
+ * at the outbox and shows it as a simulated inbox in the staff panel.
+ */
+export const outboxEmails = pgTable(
+  'outbox_emails',
+  {
+    id: id(),
+    appointmentId: integer().references(() => appointments.id, { onDelete: 'cascade' }),
+    kind: emailKind().notNull(),
+    toEmail: text().notNull(),
+    subject: text().notNull(),
+    /** Plain-text body, with private links masked (see `recordEmail`). */
+    bodyText: text().notNull(),
+    createdAt: instant().notNull().defaultNow(),
+    /** When a provider accepted the email; always null in the demo. */
+    sentAt: instant(),
+  },
+  (table) => [
+    // At most one reminder per appointment, even if the nightly job runs twice.
+    uniqueIndex('outbox_emails_one_reminder')
+      .on(table.appointmentId, table.kind)
+      .where(sql`${table.kind} = 'reminder'`),
+    index('outbox_emails_created_at_idx').on(table.createdAt),
+  ],
+);
+
+export type EmailKind = (typeof emailKind.enumValues)[number];
 export type StaffUser = typeof staffUsers.$inferSelect;
 export type Service = typeof services.$inferSelect;
 export type Patient = typeof patients.$inferSelect;
