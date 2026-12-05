@@ -13,6 +13,7 @@ import { availableSlots, bookingRules } from '../lib/slots';
 import { addDays, todayIn, zonedTimeToUtc } from '../lib/time';
 import { createManageToken, hashToken, isWellFormedToken } from '../lib/tokens';
 import { panel } from './panel';
+import { enforceRateLimit } from './rate-limit';
 
 /*
  * Server actions: typed functions that HTML forms post to. Astro validates
@@ -66,6 +67,7 @@ export const server = {
     accept: 'form',
     input: bookingInput,
     handler: async (input, context) => {
+      await enforceRateLimit(context, 'book');
       const now = new Date();
       const { timeZone } = clinic;
 
@@ -149,7 +151,8 @@ export const server = {
   cancel: defineAction({
     accept: 'form',
     input: z.object({ token: z.string() }),
-    handler: async ({ token }) => {
+    handler: async ({ token }, context) => {
+      await enforceRateLimit(context, 'cancel');
       const cancelled =
         isWellFormedToken(token) &&
         (await cancelAppointmentByTokenHash(hashToken(token), new Date()));

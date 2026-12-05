@@ -18,6 +18,7 @@ import { services, timeOff, appointmentStatus } from '../db/schema';
 import { dummyPasswordHash, verifyPassword } from '../lib/passwords';
 import { availableSlots } from '../lib/slots';
 import { addDays, todayIn, zonedTimeToUtc } from '../lib/time';
+import { enforceRateLimit } from './rate-limit';
 
 /*
  * Actions of the staff panel. Every one except `login` starts with
@@ -55,6 +56,8 @@ export const panel = {
       password: z.string().min(1, 'Escribe tu contraseña.').max(200),
     }),
     handler: async ({ email, password }, context) => {
+      // Before any password work: a blocked client does not even cost us a scrypt run.
+      await enforceRateLimit(context, 'login');
       const user = await findStaffByEmail(email);
       // Always run scrypt, even for unknown emails, so timing reveals nothing.
       const valid = await verifyPassword(password, user?.passwordHash ?? (await dummyPasswordHash));
