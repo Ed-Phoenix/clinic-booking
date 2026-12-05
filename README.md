@@ -45,6 +45,12 @@ Every push to `main` deploys to production on **Vercel** (Hobby). Pages are stat
 
 The database is **Neon** (free tier, `iad1`, next to Vercel's default function region), connected through Vercel's Storage integration with the variable prefix `DATABASE`. That creates `DATABASE_URL` (pooled connection, used by the app) and `DATABASE_URL_UNPOOLED` (direct connection, for migrations) in Production and Preview. Environment variables apply to new deployments only: after changing one, redeploy.
 
+## Emails and the nightly job
+
+Every email (confirmation, reminder, cancellation, change of time) is written to the `outbox_emails` table **in the same transaction** as the change that caused it (transactional outbox). In this demo nothing is actually sent: the staff panel shows the outbox as a simulated inbox, with private links masked. A real deployment would add a worker that hands pending rows to an email provider and sets `sent_at`.
+
+Vercel Cron calls `GET /api/cron/nightly` once a day at 03:00 Mexico City time (`vercel.json`). It resets the demo data, removes expired sessions and queues tomorrow's reminders (at most one per appointment, enforced by a partial unique index). The endpoint only runs with `Authorization: Bearer <CRON_SECRET>`, which Vercel sends when the `CRON_SECRET` environment variable is set; without it, it refuses every request.
+
 ## Scripts
 
 | Command                | What it does                                                                                   |
