@@ -61,6 +61,27 @@ export function formatLongDate(date: string): string {
   return `${part('weekday')} ${part('day')} de ${part('month')}`;
 }
 
+const shortDate = new Intl.DateTimeFormat('es-MX', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
+
+/** `2026-12-07` -> `{ weekday: 'lun', day: '7', month: 'dic' }`, for compact day pickers. */
+export function formatShortDay(date: string): { weekday: string; day: string; month: string } {
+  const parts = shortDate.formatToParts(new Date(`${date}T12:00:00Z`));
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    (parts.find((p) => p.type === type)?.value ?? '').replace('.', '');
+  return { weekday: part('weekday'), day: part('day'), month: part('month') };
+}
+
+/** `ana.torres@example.com` -> `a•••@example.com`: enough to recognize it, not to read it. */
+export function maskEmail(email: string): string {
+  const [user = '', domain = ''] = email.split('@');
+  return `${user.charAt(0)}•••@${domain}`;
+}
+
 /** `jueves 17 de diciembre` -> `Jueves 17 de diciembre`. */
 export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);

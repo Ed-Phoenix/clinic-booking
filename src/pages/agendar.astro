@@ -1,21 +1,467 @@
 ---
-import ButtonLink from '../components/ButtonLink.astro';
+import { actions, isInputError } from 'astro:actions';
+import BookingStep from '../components/BookingStep.astro';
+import Icon from '../components/Icon.astro';
+import { clinic } from '../config/clinic';
+import { getAvailabilityData, getBookableServices } from '../db/queries/booking';
+import {
+  capitalize,
+  formatClock,
+  formatDuration,
+  formatLongDate,
+  formatPrice,
+  formatShortDay,
+} from '../lib/format';
+import { availableSlots, bookingRules } from '../lib/slots';
+import { addDays, todayIn, zonedTimeToUtc, type IsoDate } from '../lib/time';
 import BaseLayout from '../layouts/BaseLayout.astro';
 
-// Placeholder until the booking flow is built: every "Agendar" button already
-// points here, so no link on the site is broken in the meantime.
+/*
+ * The booking flow, rendered on the server and usable without JavaScript.
+ *
+ * Steps 1 (service) and 2 (day) are plain links: choosing one reloads the page
+ * with `?servicio=` and `?fecha=` and the server computes the free slots.
+ * Steps 3 (time) and 4 (details) are one form, so if the chosen time is taken
+ * while the patient types, the page comes back with the error and everything
+ * they wrote, minus the slot that is gone.
+ */
+export const prerender = false;
+// Availability changes with every booking: never cache this page.
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const { timeZone } = clinic;
+
+// On submit: run the `book` action; on success, go to the appointment page
+// (POST -> redirect -> GET, so reloading never books twice).
+let result: Awaited<ReturnType<typeof Astro.callAction<typeof actions.book>>> | undefined;
+const submitted: Record<string, string> = {};
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  for (const [key, value] of formData) if (typeof value === 'string') submitted[key] = value;
+  result = await Astro.callAction(actions.book, formData);
+  if (!result.error) return Astro.redirect(`/cita/${result.data.token}?nueva=1`, 303);
+  Astro.response.status = result.error.status;
+}
+const fieldErrors: Record<string, string[] | undefined> =
+  result?.error && isInputError(result.error) ? result.error.fields : {};
+const formError = result?.error && !isInputError(result.error) ? result.error.message : null;
+
+// Everything below is computed fresh on every request.
+const now = new Date();
+const today = todayIn(timeZone, now);
+const services = await getBookableServices();
+const service = services.find(({ id }) => String(id) === Astro.url.searchParams.get('servicio'));
+
+const windowDates: IsoDate[] = Array.from({ length: bookingRules.windowDays }, (_, i) =>
+  addDays(today, i),
+);
+
+let days: { date: IsoDate; free: number }[] = [];
+let selectedDate: IsoDate | undefined;
+let slots: ReturnType<typeof availableSlots> = [];
+
+if (service) {
+  // One query for the whole window; slots are then computed in memory per day.
+  const data = await getAvailabilityData(
+    zonedTimeToUtc(today, '00:00', timeZone),
+    zonedTimeToUtc(addDays(today, bookingRules.windowDays), '00:00', timeZone),
+  );
+  const slotsFor = (date: IsoDate) =>
+    availableSlots({
+      date,
+      durationMinutes: service.durationMinutes,
+      ...data,
+      now,
+      timeZone,
+    });
+  days = windowDates.map((date) => ({ date, free: slotsFor(date).length }));
+
+  // The requested day if it is valid and has room; otherwise the first day that does.
+  const requested = Astro.url.searchParams.get('fecha');
+  selectedDate =
+    days.find(({ date, free }) => date === requested && free > 0)?.date ??
+    days.find(({ free }) => free > 0)?.date;
+  if (selectedDate) slots = slotsFor(selectedDate);
+}
+
+const morning = slots.filter(({ time }) => time < '12:00');
+const afternoon = slots.filter(({ time }) => time >= '12:00');
+
+const pageUrl = (params: Record<string, string | number>, hash = '') =>
+  `/agendar?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}${hash}`;
+const formAction =
+  service && selectedDate ? pageUrl({ servicio: service.id, fecha: selectedDate }) : '';
+
+const inputClass =
+  'mt-1.5 block w-full rounded-xl border border-line bg-surface px-4 py-3 text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none aria-invalid:border-red-600';
 ---
 
-<BaseLayout title="Agendar cita" description="Agenda tu consulta en línea.">
-  <section class="mx-auto max-w-2xl px-4 py-24 text-center sm:px-6">
-    <p class="text-sm font-semibold tracking-wide text-brand uppercase">Muy pronto</p>
-    <h1 class="mt-3 text-4xl font-extrabold tracking-tight">La agenda en línea está en camino</h1>
-    <p class="mt-4 text-lg text-muted">
-      Estamos terminando la reservación de citas. Mientras tanto, puedes revisar los servicios y
-      horarios del consultorio.
+<BaseLayout
+  title="Agendar cita"
+  description="Elige servicio, día y hora, y agenda tu consulta en línea."
+>
+  <section class="mx-auto max-w-6xl px-4 py-12 sm:px-6 md:py-16">
+    <h1 class="text-3xl font-extrabold tracking-tight sm:text-4xl">Agenda tu cita</h1>
+    <p class="mt-3 max-w-2xl text-lg text-muted">
+      Elige el servicio, el día y la hora. Solo te mostramos horarios libres.
     </p>
-    <ButtonLink href="/#servicios" variant="secondary" size="lg" class="mt-8">
-      Ver servicios
-    </ButtonLink>
+
+    <div class="mt-10 grid gap-8 lg:grid-cols-[1fr_20rem] lg:items-start">
+      <!-- min-w-0: a grid column otherwise grows to fit the day list instead of letting it scroll. -->
+      <div class="min-w-0 space-y-5">
+        <!-- Step 1: service -->
+        <BookingStep id="servicio" number={1} title="Servicio" done={Boolean(service)}>
+          <ul class="grid gap-3 sm:grid-cols-2">
+            {services.map((option) => {
+              const selected = option.id === service?.id;
+              return (
+                <li>
+                  <a
+                    href={pageUrl({ servicio: option.id }, '#dia')}
+                    aria-current={selected ? 'true' : undefined}
+                    class:list={[
+                      'flex h-full flex-col rounded-xl border p-4 transition-colors',
+                      selected
+                        ? 'border-brand bg-brand-soft ring-1 ring-brand'
+                        : 'border-line hover:border-brand/60',
+                    ]}
+                  >
+                    <span class="flex items-start justify-between gap-3 font-semibold">
+                      {option.name}
+                      {selected && <Icon name="check" class="size-5 shrink-0 text-brand" />}
+                    </span>
+                    <span class="mt-2 flex items-center gap-3 text-sm text-muted">
+                      <span class="flex items-center gap-1">
+                        <Icon name="clock" class="size-4" />
+                        {formatDuration(option.durationMinutes)}
+                      </span>
+                      <span class="font-semibold text-ink">{formatPrice(option.priceCents)}</span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </BookingStep>
+
+        <!-- Step 2: day -->
+        <BookingStep
+          id="dia"
+          number={2}
+          title="Día"
+          locked={!service}
+          lockedHint="Primero elige un servicio."
+          done={Boolean(selectedDate)}
+        >
+          {service && !selectedDate ? (
+            <p class="text-muted">
+              No quedan horarios libres en las próximas tres semanas para este servicio.
+            </p>
+          ) : (
+            <>
+              <!-- Scrolls sideways on small screens; the page itself never does. -->
+              <ul class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
+                {days.map(({ date, free }) => {
+                  const { weekday, day, month } = formatShortDay(date);
+                  const selected = date === selectedDate;
+                  const label = `${capitalize(formatLongDate(date))}: ${free === 0 ? 'sin horarios' : free === 1 ? '1 horario libre' : `${free} horarios libres`}`;
+                  const chip =
+                    'flex w-16 shrink-0 flex-col items-center rounded-xl border py-2.5 text-center';
+                  return (
+                    <li>
+                      {free > 0 ? (
+                        <a
+                          href={pageUrl({ servicio: service!.id, fecha: date }, '#hora')}
+                          aria-label={label}
+                          aria-current={selected ? 'date' : undefined}
+                          class:list={[
+                            chip,
+                            'transition-colors',
+                            selected
+                              ? 'border-brand bg-brand text-on-brand'
+                              : 'border-line hover:border-brand/60',
+                          ]}
+                        >
+                          <span class="text-xs capitalize opacity-80">{weekday}</span>
+                          <span class="text-lg font-bold">{day}</span>
+                          <span class="text-xs">{month}</span>
+                        </a>
+                      ) : (
+                        <span
+                          aria-label={label}
+                          class:list={[chip, 'border-dashed border-line text-muted/60']}
+                        >
+                          <span class="text-xs capitalize">{weekday}</span>
+                          <span class="text-lg font-bold line-through">{day}</span>
+                          <span class="text-xs">{month}</span>
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {selectedDate && (
+                <p class="mt-3 text-sm text-muted">{capitalize(formatLongDate(selectedDate))}</p>
+              )}
+            </>
+          )}
+        </BookingStep>
+
+        <!-- Steps 3 and 4: one form -->
+        {service && selectedDate ? (
+          <form method="post" action={formAction} class="space-y-5" data-booking-form>
+            <input type="hidden" name="serviceId" value={service.id} />
+            <input type="hidden" name="date" value={selectedDate} />
+
+            {formError && (
+              <p
+                role="alert"
+                class="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 font-medium text-red-800"
+              >
+                <Icon name="info" class="mt-0.5 size-5 shrink-0" />
+                {formError}
+              </p>
+            )}
+
+            <BookingStep id="hora" number={3} title="Hora" as="fieldset">
+              {slots.length === 0 ? (
+                <p class="text-muted">Ya no quedan horarios este día. Elige otro día.</p>
+              ) : (
+                <div class="space-y-5">
+                  {[
+                    { label: 'Mañana', items: morning },
+                    { label: 'Tarde', items: afternoon },
+                  ]
+                    .filter(({ items }) => items.length > 0)
+                    .map(({ label, items }) => (
+                      <div>
+                        <p class="text-sm font-semibold text-muted">{label}</p>
+                        <div class="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                          {items.map(({ time }) => (
+                            <label class="cursor-pointer rounded-xl border border-line py-2.5 text-center font-semibold tabular-nums transition-colors hover:border-brand/60 has-checked:border-brand has-checked:bg-brand has-checked:text-on-brand has-focus-visible:ring-2 has-focus-visible:ring-brand has-focus-visible:ring-offset-2">
+                              <input
+                                type="radio"
+                                name="time"
+                                value={time}
+                                required
+                                checked={submitted.time === time}
+                                class="sr-only"
+                                data-time-label={formatClock(time)}
+                              />
+                              {formatClock(time)}
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  {fieldErrors.time && (
+                    <p class="text-sm font-medium text-red-700">Elige una hora.</p>
+                  )}
+                </div>
+              )}
+            </BookingStep>
+
+            <BookingStep id="datos" number={4} title="Tus datos">
+              <div class="grid gap-5 sm:grid-cols-2">
+                <div class="sm:col-span-2">
+                  <label for="fullName" class="text-sm font-semibold">
+                    Nombre completo
+                  </label>
+                  <input
+                    id="fullName"
+                    name="fullName"
+                    type="text"
+                    autocomplete="name"
+                    required
+                    minlength="3"
+                    maxlength="100"
+                    value={submitted.fullName}
+                    aria-invalid={fieldErrors.fullName ? 'true' : undefined}
+                    aria-describedby={fieldErrors.fullName ? 'fullName-error' : undefined}
+                    class={inputClass}
+                  />
+                  {fieldErrors.fullName && (
+                    <p id="fullName-error" class="mt-1.5 text-sm text-red-700">
+                      {fieldErrors.fullName[0]}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label for="email" class="text-sm font-semibold">
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    required
+                    maxlength="254"
+                    value={submitted.email}
+                    aria-invalid={fieldErrors.email ? 'true' : undefined}
+                    aria-describedby={`email-hint${fieldErrors.email ? ' email-error' : ''}`}
+                    class={inputClass}
+                  />
+                  <p id="email-hint" class="mt-1.5 text-sm text-muted">
+                    Ahí te llega la confirmación.
+                  </p>
+                  {fieldErrors.email && (
+                    <p id="email-error" class="mt-1 text-sm text-red-700">
+                      {fieldErrors.email[0]}
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label for="phone" class="text-sm font-semibold">
+                    Teléfono <span class="font-normal text-muted">(opcional)</span>
+                  </label>
+                  <input
+                    id="phone"
+                    name="phone"
+                    type="tel"
+                    autocomplete="tel"
+                    maxlength="25"
+                    value={submitted.phone}
+                    aria-invalid={fieldErrors.phone ? 'true' : undefined}
+                    aria-describedby={fieldErrors.phone ? 'phone-error' : undefined}
+                    class={inputClass}
+                  />
+                  {fieldErrors.phone && (
+                    <p id="phone-error" class="mt-1.5 text-sm text-red-700">
+                      {fieldErrors.phone[0]}
+                    </p>
+                  )}
+                </div>
+
+                <div class="sm:col-span-2">
+                  <label class="flex cursor-pointer items-start gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      name="privacy"
+                      required
+                      checked={submitted.privacy === 'on'}
+                      aria-invalid={fieldErrors.privacy ? 'true' : undefined}
+                      aria-describedby={fieldErrors.privacy ? 'privacy-error' : undefined}
+                      class="mt-0.5 size-4 accent-brand"
+                    />
+                    <span>
+                      Acepto el{' '}
+                      <a
+                        href="/aviso-de-privacidad"
+                        target="_blank"
+                        class="font-semibold text-brand underline underline-offset-4"
+                      >
+                        aviso de privacidad
+                      </a>
+                      . Solo usamos estos datos para tu cita.
+                    </span>
+                  </label>
+                  {fieldErrors.privacy && (
+                    <p id="privacy-error" class="mt-1.5 text-sm text-red-700">
+                      {fieldErrors.privacy[0]}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                class="mt-6 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-brand px-6 py-3.5 font-semibold text-on-brand transition-colors hover:bg-brand-strong disabled:cursor-wait disabled:opacity-70 sm:w-auto"
+              >
+                Confirmar cita
+                <Icon name="arrow-right" class="size-4" />
+              </button>
+            </BookingStep>
+          </form>
+        ) : (
+          <>
+            <BookingStep
+              id="hora"
+              number={3}
+              title="Hora"
+              locked
+              lockedHint="Primero elige el servicio y el día."
+            />
+            <BookingStep
+              id="datos"
+              number={4}
+              title="Tus datos"
+              locked
+              lockedHint="Al final te pedimos tu nombre y tu correo."
+            />
+          </>
+        )}
+      </div>
+
+      <!-- Summary: on large screens it stays in view while the patient scrolls. -->
+      <aside
+        aria-label="Resumen de tu cita"
+        class="rounded-2xl border border-line bg-surface p-6 lg:sticky lg:top-24"
+      >
+        <h2 class="font-bold">Tu cita</h2>
+        <dl class="mt-4 space-y-3 text-sm">
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted">Servicio</dt>
+            <dd class="text-right font-medium">{service?.name ?? '—'}</dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted">Día</dt>
+            <dd class="text-right font-medium">
+              {selectedDate ? capitalize(formatLongDate(selectedDate)) : '—'}
+            </dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted">Hora</dt>
+            <dd class="text-right font-medium" data-summary-time>
+              {submitted.time ? formatClock(submitted.time) : '—'}
+            </dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted">Duración</dt>
+            <dd class="font-medium">{service ? formatDuration(service.durationMinutes) : '—'}</dd>
+          </div>
+          <div class="flex justify-between gap-4 border-t border-line pt-3">
+            <dt class="font-semibold">Total</dt>
+            <dd class="text-lg font-bold">{service ? formatPrice(service.priceCents) : '—'}</dd>
+          </div>
+        </dl>
+        <p class="mt-4 text-xs text-muted">Se paga en el consultorio el día de la cita.</p>
+      </aside>
+    </div>
   </section>
 </BaseLayout>
+
+<script>
+  // Progressive enhancement: everything works without this script.
+  const form = document.querySelector<HTMLFormElement>('[data-booking-form]');
+  const summaryTime = document.querySelector<HTMLElement>('[data-summary-time]');
+
+  // On narrow screens the chosen day can be off to the side: center it in its row.
+  const selectedDay = document.querySelector<HTMLElement>('#dia [aria-current="date"]');
+  const dayRow = selectedDay?.closest('ul');
+  if (selectedDay && dayRow) {
+    dayRow.scrollLeft =
+      selectedDay.offsetLeft -
+      dayRow.offsetLeft -
+      (dayRow.clientWidth - selectedDay.offsetWidth) / 2;
+  }
+
+  // Show the chosen time in the summary as soon as it is picked.
+  form?.addEventListener('change', (event) => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.name === 'time' && summaryTime) {
+      summaryTime.textContent = input.dataset.timeLabel ?? input.value;
+    }
+  });
+
+  // Block a second submit while the first one is on its way.
+  form?.addEventListener('submit', () => {
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Reservando…';
+    }
+  });
+</script>

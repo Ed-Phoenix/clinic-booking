@@ -1,0 +1,57 @@
+---
+import Icon from './Icon.astro';
+
+interface Props {
+  id: string;
+  number: number;
+  title: string;
+  /** Not reachable yet: shown dimmed with a hint instead of its content. */
+  locked?: boolean;
+  lockedHint?: string;
+  /** Already chosen: the number turns into a check mark. */
+  done?: boolean;
+  /** Render as a fieldset (for radio groups inside a form). */
+  as?: 'section' | 'fieldset';
+}
+
+const { id, number, title, locked = false, lockedHint, done = false, as = 'section' } = Astro.props;
+const Tag = as;
+const Heading = as === 'fieldset' ? 'legend' : 'h2';
+---
+
+<Tag
+  id={id}
+  aria-labelledby={as === 'section' ? `${id}-title` : undefined}
+  class:list={[
+    'min-w-0 rounded-2xl border bg-surface p-5 sm:p-6',
+    locked ? 'border-dashed border-line' : 'border-line',
+  ]}
+>
+  <!--
+    A <legend> normally sits on the fieldset's top border; floating it puts
+    it inside the box like the <h2> of the other steps.
+  -->
+  <Heading
+    id={`${id}-title`}
+    class:list={[
+      'flex items-center gap-3 text-lg font-bold',
+      as === 'fieldset' && 'float-left w-full',
+    ]}
+  >
+    <span
+      class:list={[
+        'grid size-8 shrink-0 place-items-center rounded-full text-sm font-bold',
+        done ? 'bg-brand text-on-brand' : 'bg-brand-soft text-brand-strong',
+        locked && 'bg-canvas text-muted',
+      ]}
+      aria-hidden="true"
+    >
+      {done ? <Icon name="check" class="size-4" /> : number}
+    </span>
+    <span class:list={[locked && 'text-muted']}>{title}</span>
+  </Heading>
+
+  <div class="clear-both pt-5">
+    {locked ? <p class="text-sm text-muted">{lockedHint}</p> : <slot />}
+  </div>
+</Tag>
