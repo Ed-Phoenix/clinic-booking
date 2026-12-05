@@ -23,6 +23,12 @@ npm run dev            # http://localhost:4321
 
 `GET /api/health` returns `200` when the app can reach the database and `503` when it cannot.
 
+## Deployment
+
+Every push to `main` deploys to production on **Vercel** (Hobby). Pages are static; endpoints that need the database run as Vercel functions.
+
+The database is **Neon** (free tier, `iad1`, next to Vercel's default function region), connected through Vercel's Storage integration with the variable prefix `DATABASE`. That creates `DATABASE_URL` (pooled connection, used by the app) and `DATABASE_URL_UNPOOLED` (direct connection, for migrations) in Production and Preview. Environment variables apply to new deployments only: after changing one, redeploy.
+
 ## Scripts
 
 | Command                | What it does                                  |
