@@ -1,0 +1,314 @@
+---
+import { actions } from 'astro:actions';
+import { clinic } from '../../config/clinic';
+import { getAllServices, getShifts, getUpcomingTimeOff } from '../../db/queries/panel';
+import { capitalize, formatLongDate, weekdayNames } from '../../lib/format';
+import { weeklySchedule } from '../../lib/schedule';
+import { addDays, dateIn, todayIn } from '../../lib/time';
+import PanelLayout from '../../layouts/PanelLayout.astro';
+
+export const prerender = false;
+
+/*
+ * One page, several forms. Each form says what it is with a hidden `intent`
+ * field, and the page runs the matching action.
+ */
+const handlers = {
+  service: actions.panel.saveService,
+  hours: actions.panel.saveHours,
+  addTimeOff: actions.panel.addTimeOff,
+  deleteTimeOff: actions.panel.deleteTimeOff,
+} as const;
+type Intent = keyof typeof handlers;
+
+let errorFor: { intent: Intent; message: string; serviceId?: string } | null = null;
+if (Astro.request.method === 'POST') {
+  const formData = await Astro.request.formData();
+  const intent = String(formData.get('intent')) as Intent;
+  const handler = handlers[intent];
+  if (handler) {
+    const result = await Astro.callAction(handler as typeof actions.panel.saveService, formData);
+    if (!result.error) {
+      const params = new URLSearchParams({ guardado: intent });
+      const data = result.data as { affected?: number } | undefined;
+      if (data?.affected) params.set('afectadas', String(data.affected));
+      return Astro.redirect(
+        `/panel/configuracion?${params}#${intent === 'service' ? 'servicios' : intent === 'hours' ? 'horario' : 'cierres'}`,
+        303,
+      );
+    }
+    const fields =
+      'fields' in result.error ? (result.error.fields as Record<string, string[]>) : null;
+    errorFor = {
+      intent,
+      message: fields
+        ? (Object.values(fields).flat()[0] ?? 'Revisa los datos.')
+        : result.error.message,
+      serviceId: String(formData.get('id') ?? ''),
+    };
+    Astro.response.status = result.error.status;
+  }
+}
+
+const saved = Astro.url.searchParams.get('guardado');
+const affected = Number(Astro.url.searchParams.get('afectadas') ?? 0);
+const now = new Date();
+const today = todayIn(clinic.timeZone, now);
+const [services, shifts, closures] = await Promise.all([
+  getAllServices(),
+  getShifts(),
+  getUpcomingTimeOff(now),
+]);
+const week = weeklySchedule(shifts);
+
+const input =
+  'block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-brand focus:outline-none';
+const label = 'text-xs font-semibold text-muted';
+const saveButton =
+  'cursor-pointer rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-on-brand hover:bg-brand-strong';
+const closureLabel = (startsAt: Date, endsAt: Date) => {
+  const first = dateIn(startsAt, clinic.timeZone);
+  const last = dateIn(new Date(endsAt.getTime() - 1), clinic.timeZone);
+  return first === last
+    ? capitalize(formatLongDate(first))
+    : `${capitalize(formatLongDate(first))} al ${formatLongDate(last)}`;
+};
+---
+
+<PanelLayout title="Configuración">
+  <h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">Configuración</h1>
+  <p class="mt-1 text-sm text-muted">
+    Los cambios se ven en la página pública en menos de un minuto.
+  </p>
+
+  {saved && (
+    <p
+      role="status"
+      class="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-medium text-emerald-900"
+    >
+      Cambios guardados.
+      {affected > 0 &&
+        ` Hay ${affected} ${affected === 1 ? 'cita activa' : 'citas activas'} en esos días: revísalas en la agenda.`}
+    </p>
+  )}
+
+  <!-- Services -->
+  <section id="servicios" aria-labelledby="servicios-titulo" class="mt-10">
+    <h2 id="servicios-titulo" class="text-lg font-bold">
+      Servicios
+    </h2>
+    <div class="mt-4 grid gap-4 xl:grid-cols-2">
+      {[...services, null].map((service) => {
+        const key = service ? String(service.id) : '';
+        const showError =
+          errorFor?.intent === 'service' && errorFor.serviceId === key ? errorFor.message : null;
+        return (
+          <form method="post" class="rounded-2xl border border-line bg-surface p-4">
+            <input type="hidden" name="intent" value="service" />
+            {service && <input type="hidden" name="id" value={service.id} />}
+            <p class="mb-3 text-sm font-bold">{service ? service.name : 'Nuevo servicio'}</p>
+            <div class="grid gap-3 sm:grid-cols-[1fr_6rem_7rem]">
+              <label class="block">
+                <span class={label}>Nombre</span>
+                <input name="name" required maxlength="60" value={service?.name} class={input} />
+              </label>
+              <label class="block">
+                <span class={label}>Minutos</span>
+                <input
+                  name="durationMinutes"
+                  type="number"
+                  min="5"
+                  max="240"
+                  step="5"
+                  required
+                  value={service?.durationMinutes ?? 30}
+                  class={input}
+                />
+              </label>
+              <label class="block">
+                <span class={label}>Precio (MXN)</span>
+                <input
+                  name="price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={service ? service.priceCents / 100 : ''}
+                  class={input}
+                />
+              </label>
+              <label class="block sm:col-span-3">
+                <span class={label}>Descripción</span>
+                <input
+                  name="description"
+                  required
+                  maxlength="200"
+                  value={service?.description}
+                  class={input}
+                />
+              </label>
+            </div>
+            {showError && (
+              <p role="alert" class="mt-3 text-sm font-medium text-red-700">
+                {showError}
+              </p>
+            )}
+            <div class="mt-4 flex items-center justify-between gap-3">
+              <label class="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="isActive"
+                  checked={service ? service.isActive : true}
+                  class="size-4 accent-brand"
+                />
+                Visible para pacientes
+              </label>
+              <button class={saveButton}>{service ? 'Guardar' : 'Agregar'}</button>
+            </div>
+          </form>
+        );
+      })}
+    </div>
+  </section>
+
+  <!-- Weekly hours -->
+  <section id="horario" aria-labelledby="horario-titulo" class="mt-12">
+    <h2 id="horario-titulo" class="text-lg font-bold">
+      Horario semanal
+    </h2>
+    <p class="mt-1 text-sm text-muted">
+      Hasta dos turnos por día. Deja un turno vacío si no aplica.
+    </p>
+    <form method="post" class="mt-4 max-w-3xl rounded-2xl border border-line bg-surface p-4">
+      <input type="hidden" name="intent" value="hours" />
+      {errorFor?.intent === 'hours' && (
+        <p role="alert" class="mb-4 rounded-xl bg-red-50 p-3 text-sm font-medium text-red-800">
+          {errorFor.message}
+        </p>
+      )}
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[34rem] text-sm">
+          <thead class="text-left text-muted">
+            <tr>
+              <th scope="col" class="pb-2 font-semibold">
+                Día
+              </th>
+              <th scope="col" class="pb-2 font-semibold">
+                Turno 1
+              </th>
+              <th scope="col" class="pb-2 font-semibold">
+                Turno 2
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {[1, 2, 3, 4, 5, 6, 7].map((weekday) => (
+              <tr>
+                <th scope="row" class="py-1.5 pr-3 text-left font-medium">
+                  {weekdayNames[weekday]}
+                </th>
+                {[1, 2].map((shift) => {
+                  const current = week[weekday]?.[shift - 1];
+                  const day = weekdayNames[weekday];
+                  return (
+                    <td class="py-1.5 pr-3">
+                      <span class="flex items-center gap-1.5">
+                        <input
+                          type="time"
+                          step="900"
+                          name={`open-${weekday}-${shift}`}
+                          value={current?.opensAt.slice(0, 5)}
+                          aria-label={`${day}, turno ${shift}, abre`}
+                          class={input}
+                        />
+                        <span class="text-muted">a</span>
+                        <input
+                          type="time"
+                          step="900"
+                          name={`close-${weekday}-${shift}`}
+                          value={current?.closesAt.slice(0, 5)}
+                          aria-label={`${day}, turno ${shift}, cierra`}
+                          class={input}
+                        />
+                      </span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button class:list={[saveButton, 'mt-4']}>Guardar horario</button>
+    </form>
+  </section>
+
+  <!-- Closures -->
+  <section id="cierres" aria-labelledby="cierres-titulo" class="mt-12 max-w-3xl">
+    <h2 id="cierres-titulo" class="text-lg font-bold">
+      Días sin atención
+    </h2>
+    <p class="mt-1 text-sm text-muted">
+      Vacaciones, días festivos o capacitaciones. Esos días no se ofrecen horarios a los pacientes.
+    </p>
+
+    {closures.length > 0 && (
+      <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
+        {closures.map((closure) => (
+          <li class="flex items-center justify-between gap-3 p-4">
+            <div>
+              <p class="font-semibold">{closureLabel(closure.startsAt, closure.endsAt)}</p>
+              <p class="text-sm text-muted">{closure.reason}</p>
+            </div>
+            <form method="post">
+              <input type="hidden" name="intent" value="deleteTimeOff" />
+              <input type="hidden" name="id" value={closure.id} />
+              <button class="cursor-pointer rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50">
+                Quitar
+              </button>
+            </form>
+          </li>
+        ))}
+      </ul>
+    )}
+
+    <form method="post" class="mt-4 rounded-2xl border border-line bg-surface p-4">
+      <input type="hidden" name="intent" value="addTimeOff" />
+      <p class="mb-3 text-sm font-bold">Agregar días sin atención</p>
+      {errorFor?.intent === 'addTimeOff' && (
+        <p role="alert" class="mb-3 text-sm font-medium text-red-700">
+          {errorFor.message}
+        </p>
+      )}
+      <div class="grid gap-3 sm:grid-cols-[9rem_9rem_1fr]">
+        <label class="block">
+          <span class={label}>Desde</span>
+          <input
+            name="from"
+            type="date"
+            required
+            min={today}
+            value={addDays(today, 1)}
+            class={input}
+          />
+        </label>
+        <label class="block">
+          <span class={label}>Hasta</span>
+          <input
+            name="to"
+            type="date"
+            required
+            min={today}
+            value={addDays(today, 1)}
+            class={input}
+          />
+        </label>
+        <label class="block">
+          <span class={label}>Motivo</span>
+          <input name="reason" required maxlength="80" placeholder="Vacaciones" class={input} />
+        </label>
+      </div>
+      <button class:list={[saveButton, 'mt-4']}>Agregar</button>
+    </form>
+  </section>
+</PanelLayout>
