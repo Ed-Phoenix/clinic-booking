@@ -1,0 +1,99 @@
+---
+import { actions } from 'astro:actions';
+import Icon from '../../components/Icon.astro';
+import { clinic } from '../../config/clinic';
+import { getRecentEmails } from '../../db/queries/outbox';
+import type { EmailKind } from '../../db/schema';
+import { capitalize, formatClock, formatLongDate } from '../../lib/format';
+import { dateIn, timeIn } from '../../lib/time';
+import PanelLayout from '../../layouts/PanelLayout.astro';
+
+export const prerender = false;
+
+let notice: string | null = null;
+if (Astro.request.method === 'POST') {
+  const result = await Astro.callAction(
+    actions.panel.queueReminders,
+    await Astro.request.formData(),
+  );
+  if (result.error) {
+    notice = result.error.message;
+    Astro.response.status = result.error.status;
+  } else {
+    return Astro.redirect(`/panel/correos?recordatorios=${result.data.queued}`, 303);
+  }
+}
+const queued = Astro.url.searchParams.get('recordatorios');
+
+const emails = await getRecentEmails();
+
+const kinds: Record<EmailKind, { label: string; class: string }> = {
+  confirmation: { label: 'Confirmación', class: 'bg-emerald-100 text-emerald-900' },
+  reminder: { label: 'Recordatorio', class: 'bg-sky-100 text-sky-900' },
+  cancellation: { label: 'Cancelación', class: 'bg-rose-100 text-rose-900' },
+  reschedule: { label: 'Cambio de horario', class: 'bg-amber-100 text-amber-900' },
+};
+const when = (instant: Date) =>
+  `${capitalize(formatLongDate(dateIn(instant, clinic.timeZone)))}, ${formatClock(timeIn(instant, clinic.timeZone))}`;
+---
+
+<PanelLayout title="Correos">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="max-w-2xl">
+      <h1 class="text-2xl font-extrabold tracking-tight sm:text-3xl">Correos</h1>
+      <p class="mt-1 text-sm text-muted">
+        Lo que el sistema envía a los pacientes. En esta demostración los correos no salen: se
+        guardan aquí para que veas exactamente qué recibiría cada paciente. Los enlaces privados
+        aparecen recortados a propósito.
+      </p>
+    </div>
+    <form method="post">
+      <button class="cursor-pointer rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium hover:border-brand">
+        Generar recordatorios de mañana
+      </button>
+    </form>
+  </div>
+
+  {(queued !== null || notice) && (
+    <p role="status" class="mt-6 rounded-xl border border-line bg-surface p-4 text-sm font-medium">
+      {notice ??
+        (queued === '0'
+          ? 'No había recordatorios pendientes: cada cita de mañana ya tiene el suyo.'
+          : `Se generaron ${queued} recordatorios.`)}
+    </p>
+  )}
+
+  {emails.length === 0 ? (
+    <p class="mt-8 rounded-2xl border border-dashed border-line bg-surface p-10 text-center text-muted">
+      Todavía no hay correos. Agenda una cita en la página pública para ver la confirmación aquí.
+    </p>
+  ) : (
+    <ul class="mt-8 max-w-4xl space-y-3">
+      {emails.map((email) => (
+        <li>
+          <details class="group rounded-2xl border border-line bg-surface">
+            <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 p-4">
+              <Icon name="mail" class="size-4 shrink-0 text-muted" />
+              <span
+                class:list={[
+                  'rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                  kinds[email.kind].class,
+                ]}
+              >
+                {kinds[email.kind].label}
+              </span>
+              <span class="min-w-0 flex-1 truncate font-semibold">{email.subject}</span>
+              <span class="text-xs text-muted">{when(email.createdAt)}</span>
+            </summary>
+            <div class="border-t border-line p-4">
+              <p class="text-sm text-muted">
+                Para: <span class="font-medium text-ink">{email.toEmail}</span>
+              </p>
+              <pre class="mt-3 overflow-x-auto font-sans text-sm leading-relaxed whitespace-pre-wrap">{email.bodyText}</pre>
+            </div>
+          </details>
+        </li>
+      ))}
+    </ul>
+  )}
+</PanelLayout>

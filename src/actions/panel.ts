@@ -3,6 +3,7 @@ import { z } from 'astro/zod';
 import { eq, max } from 'drizzle-orm';
 import { clinic } from '../config/clinic';
 import { db } from '../db/client';
+import { queueTomorrowReminders } from '../db/jobs';
 import { createSession, findStaffByEmail, SESSION_COOKIE } from '../db/queries/auth';
 import { getAvailabilityData, isSlotTakenError } from '../db/queries/booking';
 import {
@@ -267,6 +268,15 @@ export const panel = {
       requireUser(context);
       await db.delete(timeOff).where(eq(timeOff.id, id));
       return { ok: true };
+    },
+  }),
+
+  /** The nightly job's reminder step, on demand, so the demo does not have to wait a night. */
+  queueReminders: defineAction({
+    accept: 'form',
+    handler: async (_form: FormData, context) => {
+      requireUser(context);
+      return { queued: await queueTomorrowReminders() };
     },
   }),
 };
