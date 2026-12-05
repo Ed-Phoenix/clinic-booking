@@ -31,6 +31,9 @@ export default defineConfig({
   env: {
     schema: {
       DATABASE_URL: envField.string({ context: 'server', access: 'secret' }),
+      // Vercel sends it as a Bearer token on every cron request. Optional so
+      // the site builds without it, but the cron endpoint refuses to run unset.
+      CRON_SECRET: envField.string({ context: 'server', access: 'secret', optional: true }),
     },
   },
 
