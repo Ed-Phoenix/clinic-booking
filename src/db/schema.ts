@@ -129,6 +129,12 @@ export const appointments = pgTable(
     /** Stored, not computed: changing a service's duration must not move past appointments. */
     endsAt: instant().notNull(),
     status: appointmentStatus().notNull().default('pending'),
+    /**
+     * SHA-256 of the secret in the patient's "manage your appointment" link.
+     * Only the hash is stored: someone who reads the database cannot rebuild
+     * the links. Null for appointments not booked online.
+     */
+    manageTokenHash: text().unique('appointments_manage_token_hash_unique'),
     createdAt: instant().notNull().defaultNow(),
     updatedAt: instant()
       .notNull()
