@@ -149,6 +149,39 @@ export const appointments = pgTable(
   ],
 );
 
+/** People who use the staff panel (reception, the doctor). */
+export const staffUsers = pgTable(
+  'staff_users',
+  {
+    id: id(),
+    fullName: text().notNull(),
+    email: text().notNull(),
+    /** scrypt hash with its own salt and parameters; never the password itself. */
+    passwordHash: text().notNull(),
+    createdAt: instant().notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('staff_users_email_unique').on(sql`lower(${table.email})`)],
+);
+
+/**
+ * Logged-in sessions. The browser keeps a random token in a cookie; the
+ * database keeps only its SHA-256 as the id, like the appointment links.
+ * Deleting a row logs that session out immediately.
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: text().primaryKey(),
+    userId: integer()
+      .notNull()
+      .references(() => staffUsers.id, { onDelete: 'cascade' }),
+    expiresAt: instant().notNull(),
+    createdAt: instant().notNull().defaultNow(),
+  },
+  (table) => [index('sessions_user_id_idx').on(table.userId)],
+);
+
+export type StaffUser = typeof staffUsers.$inferSelect;
 export type Service = typeof services.$inferSelect;
 export type Patient = typeof patients.$inferSelect;
 export type Appointment = typeof appointments.$inferSelect;

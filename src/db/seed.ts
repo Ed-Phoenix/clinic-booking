@@ -1,5 +1,7 @@
 import { count, sql } from 'drizzle-orm';
 import { clinic } from '../config/clinic';
+import { demoStaff } from '../config/demo';
+import { hashPassword } from '../lib/passwords';
 import { addDays, addMinutes, isoWeekday, todayIn, zonedTimeToUtc } from '../lib/time';
 import type { Db } from './create-db';
 import {
@@ -111,6 +113,22 @@ function pastStatus(hash: number): AppointmentStatus {
 function futureStatus(hash: number): AppointmentStatus {
   if (hash === 4) return 'cancelled';
   return hash % 2 === 0 ? 'confirmed' : 'pending';
+}
+
+/**
+ * Creates the public demo account of the staff panel, or resets its name and
+ * password if it exists. Separate from the demo data so that resetting the
+ * data never logs anyone out, and so production gets the account even though
+ * its data was seeded before the panel existed.
+ */
+export async function ensureDemoStaff(db: Db): Promise<void> {
+  const passwordHash = await hashPassword(demoStaff.password);
+  await db.execute(sql`
+    insert into staff_users (full_name, email, password_hash)
+    values (${demoStaff.fullName}, ${demoStaff.email}, ${passwordHash})
+    on conflict ((lower(email))) do update
+      set full_name = excluded.full_name, password_hash = excluded.password_hash
+  `);
 }
 
 /** True when the database already has the demo catalog. */
