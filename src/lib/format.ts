@@ -6,8 +6,9 @@
 const pesos = new Intl.NumberFormat('es-MX', {
   style: 'currency',
   currency: 'MXN',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
+  minimumFractionDigits: 2,
+  // `$500` rather than `$500.00`, but `$350.50` rather than `$350.5`.
+  trailingZeroDisplay: 'stripIfInteger',
 });
 
 /** `50000` (cents) -> `$500`; `35050` -> `$350.50`. */
