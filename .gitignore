@@ -27,3 +27,8 @@ pnpm-debug.log*
 
 # Vercel CLI link and build output
 .vercel/
+
+# Playwright
+tests/e2e/.auth/
+test-results/
+playwright-report/
