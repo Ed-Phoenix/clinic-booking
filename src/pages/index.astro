@@ -1,16 +1,377 @@
 ---
+import ButtonLink from '../components/ButtonLink.astro';
+import Icon from '../components/Icon.astro';
+import { clinic } from '../config/clinic';
+import { getPublicClinicData } from '../db/queries/public';
+import {
+  capitalize,
+  formatClock,
+  formatDuration,
+  formatLongDate,
+  formatPrice,
+  weekdayNames,
+} from '../lib/format';
+import { openStatus, weeklySchedule } from '../lib/schedule';
+import { addDays, dateIn, isoWeekday, todayIn, type IsoDate } from '../lib/time';
 import BaseLayout from '../layouts/BaseLayout.astro';
+
+/*
+ * Rendered on request (services and hours live in the database), then cached
+ * by Vercel's CDN: for 60 seconds every visitor gets the cached copy, and for
+ * 5 more minutes a stale copy is served while a fresh one renders in the
+ * background. The database is only queried about once a minute at most.
+ */
+export const prerender = false;
+Astro.response.headers.set(
+  'Cache-Control',
+  'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+);
+
+const now = new Date();
+const { timeZone } = clinic;
+const { services, shifts, closures } = await getPublicClinicData(now);
+
+const today = todayIn(timeZone, now);
+const week = weeklySchedule(shifts);
+const todayShifts = week[isoWeekday(today)] ?? [];
+const status = openStatus(shifts, closures, now, timeZone);
+
+/** `hoy`, `mañana` or `el lunes 7 de diciembre`. */
+function relativeDay(date: IsoDate): string {
+  if (date === today) return 'hoy';
+  if (date === addDays(today, 1)) return 'mañana';
+  return `el ${formatLongDate(date)}`;
+}
+
+const statusText = status.open
+  ? `Abierto ahora · cierra a las ${formatClock(status.closesAt)}`
+  : status.nextOpening
+    ? `Cerrado ahora · abre ${relativeDay(status.nextOpening.date)} a las ${formatClock(status.nextOpening.time)}`
+    : 'Cerrado por ahora';
+
+const openWeekdays = week.flatMap((day, weekday) => (day.length > 0 ? [weekday] : []));
+const firstDay = openWeekdays[0];
+const lastDay = openWeekdays.at(-1);
+const openDaysText =
+  firstDay && lastDay
+    ? `${weekdayNames[firstDay]} a ${weekdayNames[lastDay]?.toLowerCase()}`
+    : 'Con cita';
+const lowestPrice = services.length > 0 ? Math.min(...services.map((s) => s.priceCents)) : null;
+
+/** One closed day, or `del 24 de diciembre al 2 de enero`. */
+function closureDates(startsAt: Date, endsAt: Date): string {
+  const first = dateIn(startsAt, timeZone);
+  const last = dateIn(new Date(endsAt.getTime() - 1), timeZone);
+  return first === last
+    ? formatLongDate(first)
+    : `del ${formatLongDate(first)} al ${formatLongDate(last)}`;
+}
+
+const steps = [
+  {
+    title: 'Elige servicio y horario',
+    text: 'Ves solo los horarios libres, calculados según la duración de cada servicio.',
+  },
+  {
+    title: 'Deja tus datos',
+    text: 'Tu nombre, tu correo y, si quieres, un teléfono. Nada más.',
+  },
+  {
+    title: 'Recibe la confirmación',
+    text: 'Te llega un correo con los detalles y un enlace para cancelar si lo necesitas.',
+  },
+];
+
+const amenities = [
+  'Planta baja, accesible en silla de ruedas',
+  'Pago en efectivo, tarjeta o transferencia',
+  'Estacionamiento en la calle',
+];
 ---
 
-<BaseLayout
-  title="Consultorio médico · Demo de citas en línea"
-  description="Demostración de un sistema de citas en línea para un consultorio médico ficticio."
->
-  <main class="mx-auto grid min-h-screen max-w-2xl place-content-center gap-4 px-6 text-center">
-    <p class="font-mono text-sm text-teal-700">Demo · Consultorio ficticio</p>
-    <h1 class="text-4xl font-semibold tracking-tight">Citas en línea</h1>
-    <p class="text-lg text-slate-600">
-      En construcción. Pronto podrás agendar una consulta en línea y ver el panel del consultorio.
-    </p>
-  </main>
+<BaseLayout description="Agenda en línea tu consulta de medicina general. Demo de un sistema de citas para un consultorio ficticio.">
+  <!-- Hero -->
+  <section class="border-b border-line bg-surface">
+    <div class="mx-auto grid max-w-6xl gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[1.2fr_1fr] lg:items-center">
+      <div>
+        <p class="text-sm font-semibold tracking-wide text-brand uppercase">
+          {clinic.specialty} · {clinic.city}
+        </p>
+        <h1 class="mt-4 text-4xl font-extrabold tracking-tight text-balance sm:text-5xl lg:text-6xl">
+          Tu consulta médica, agendada en un minuto.
+        </h1>
+        <p class="mt-6 max-w-xl text-lg text-pretty text-muted">
+          Elige el servicio y el horario que te acomoden, sin llamadas ni filas. Te confirmamos por
+          correo al instante.
+        </p>
+        <div class="mt-8 flex flex-wrap gap-3">
+          <ButtonLink href="/agendar" size="lg">
+            Agendar cita
+            <Icon name="arrow-right" class="size-4" />
+          </ButtonLink>
+          <ButtonLink href="#servicios" variant="secondary" size="lg">
+            Ver servicios
+          </ButtonLink>
+        </div>
+
+        <ul class="mt-10 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium">
+          {lowestPrice !== null && (
+            <li class="flex items-center gap-2">
+              <Icon name="check" class="size-4 text-brand" />
+              Consultas desde {formatPrice(lowestPrice)}
+            </li>
+          )}
+          <li class="flex items-center gap-2">
+            <Icon name="check" class="size-4 text-brand" />
+            {openDaysText}
+          </li>
+          <li class="flex items-center gap-2">
+            <Icon name="check" class="size-4 text-brand" />
+            Confirmación por correo
+          </li>
+        </ul>
+      </div>
+
+      <!-- Live status: computed from the real hours and closures in the database. -->
+      <div class="rounded-3xl border border-line bg-canvas p-6 shadow-sm sm:p-8">
+        <p class="text-sm text-muted">{capitalize(formatLongDate(today))}</p>
+        <p class="mt-3 flex items-center gap-2.5 text-lg font-bold">
+          <span
+            class:list={[
+              'size-2.5 shrink-0 rounded-full',
+              status.open ? 'bg-emerald-500' : 'bg-amber-500',
+            ]}
+            aria-hidden="true"
+          ></span>
+          {statusText}
+        </p>
+
+        <dl class="mt-6 space-y-3 border-t border-line pt-6 text-sm">
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted">Horario de hoy</dt>
+            <dd class="text-right font-medium">
+              {todayShifts.length > 0
+                ? todayShifts
+                    .map((s) => `${formatClock(s.opensAt)} – ${formatClock(s.closesAt)}`)
+                    .join(' · ')
+                : 'Cerrado'}
+            </dd>
+          </div>
+          <div class="flex justify-between gap-4">
+            <dt class="text-muted">Servicios</dt>
+            <dd class="font-medium">{services.length} disponibles</dd>
+          </div>
+        </dl>
+
+        <ButtonLink href="/agendar" class="mt-8 w-full">
+          Ver horarios libres
+        </ButtonLink>
+      </div>
+    </div>
+  </section>
+
+  <!-- Services -->
+  <section id="servicios" aria-labelledby="servicios-titulo" class="py-16 md:py-24">
+    <div class="mx-auto max-w-6xl px-4 sm:px-6">
+      <div class="max-w-2xl">
+        <h2 id="servicios-titulo" class="text-3xl font-extrabold tracking-tight sm:text-4xl">
+          Servicios
+        </h2>
+        <p class="mt-3 text-lg text-muted">
+          Precios fijos, sin sorpresas. Se pagan en el consultorio el día de tu cita.
+        </p>
+      </div>
+
+      <ul class="mt-10 grid gap-5 md:grid-cols-2">
+        {services.map((service) => (
+          <li class="flex flex-col rounded-2xl border border-line bg-surface p-6 transition-colors hover:border-brand/50">
+            <h3 class="text-xl font-bold tracking-tight">{service.name}</h3>
+            <p class="mt-2 flex-1 text-muted">{service.description}</p>
+            <div class="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
+              <p class="flex items-center gap-4 text-sm">
+                <span class="flex items-center gap-1.5 text-muted">
+                  <Icon name="clock" class="size-4" />
+                  {formatDuration(service.durationMinutes)}
+                </span>
+                <span class="text-lg font-bold">{formatPrice(service.priceCents)}</span>
+              </p>
+              <a
+                href={`/agendar?servicio=${service.id}`}
+                class="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:text-brand-strong"
+              >
+                Agendar
+                <span class="sr-only">{service.name}</span>
+                <Icon name="arrow-right" class="size-4" />
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section aria-labelledby="pasos-titulo" class="border-y border-line bg-surface py-16 md:py-24">
+    <div class="mx-auto max-w-6xl px-4 sm:px-6">
+      <h2 id="pasos-titulo" class="text-3xl font-extrabold tracking-tight sm:text-4xl">
+        Así de fácil
+      </h2>
+      <ol class="mt-10 grid gap-8 md:grid-cols-3">
+        {steps.map(({ title, text }, index) => (
+          <li class="flex gap-4">
+            <span
+              class="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft font-bold text-brand-strong"
+              aria-hidden="true"
+            >
+              {index + 1}
+            </span>
+            <div>
+              <h3 class="font-bold">{title}</h3>
+              <p class="mt-1 text-muted">{text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <!-- Hours -->
+  <section id="horarios" aria-labelledby="horarios-titulo" class="py-16 md:py-24">
+    <div class="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-[1.3fr_1fr]">
+      <div>
+        <h2 id="horarios-titulo" class="text-3xl font-extrabold tracking-tight sm:text-4xl">
+          Horarios
+        </h2>
+        <table class="mt-8 w-full overflow-hidden rounded-2xl border border-line bg-surface text-left">
+          <caption class="sr-only">Horario semanal de atención</caption>
+          <tbody class="divide-y divide-line">
+            {[1, 2, 3, 4, 5, 6, 7].map((weekday) => {
+              const isToday = weekday === isoWeekday(today);
+              const day = week[weekday] ?? [];
+              return (
+                <tr class:list={[isToday && 'bg-brand-soft/60']}>
+                  <th scope="row" class="px-5 py-3.5 font-semibold">
+                    {weekdayNames[weekday]}
+                    {isToday && (
+                      <span class="ml-2 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-on-brand">
+                        Hoy
+                      </span>
+                    )}
+                  </th>
+                  <td class="px-5 py-3.5 text-right tabular-nums">
+                    {day.length > 0 ? (
+                      day.map((shift) => (
+                        <span class="block sm:inline sm:not-first:before:mx-2 sm:not-first:before:text-muted sm:not-first:before:content-['·']">
+                          {formatClock(shift.opensAt)} – {formatClock(shift.closesAt)}
+                        </span>
+                      ))
+                    ) : (
+                      <span class="text-muted">Cerrado</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="space-y-5 lg:pt-16">
+        {closures.length > 0 && (
+          <div class="rounded-2xl border border-notice-line bg-notice p-6 text-notice-ink">
+            <h3 class="flex items-center gap-2 font-bold">
+              <Icon name="info" class="size-5" />
+              Próximos días sin atención
+            </h3>
+            <ul class="mt-3 space-y-2 text-sm">
+              {closures.map((closure) => (
+                <li>
+                  <span class="font-semibold">
+                    {capitalize(closureDates(closure.startsAt, closure.endsAt))}
+                  </span>
+                  : {closure.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div class="rounded-2xl border border-line bg-surface p-6">
+          <h3 class="flex items-center gap-2 font-bold">
+            <Icon name="calendar" class="size-5 text-brand" />
+            Citas a tu medida
+          </h3>
+          <p class="mt-2 text-sm text-muted">
+            Cada servicio ocupa el tiempo que realmente necesita, así que la agenda solo te ofrece
+            horarios en los que tu consulta cabe completa.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Location -->
+  <section
+    id="ubicacion"
+    aria-labelledby="ubicacion-titulo"
+    class="border-t border-line bg-surface py-16 md:py-24"
+  >
+    <div class="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 md:grid-cols-2 md:items-center">
+      <div>
+        <h2 id="ubicacion-titulo" class="text-3xl font-extrabold tracking-tight sm:text-4xl">
+          Ubicación
+        </h2>
+        <p class="mt-6 flex items-start gap-3 text-lg">
+          <Icon name="map-pin" class="mt-1 size-5 shrink-0 text-brand" />
+          <span>
+            {clinic.address}
+            <br />
+            {clinic.city}
+            <span class="mt-1 block text-sm text-muted">
+              Dirección ficticia para la demostración.
+            </span>
+          </span>
+        </p>
+        <ul class="mt-8 space-y-3">
+          {amenities.map((amenity) => (
+            <li class="flex items-center gap-3">
+              <Icon name="check" class="size-4 shrink-0 text-brand" />
+              {amenity}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <!-- An illustration instead of an embedded map: no third-party scripts or tracking. -->
+      <div
+        class="relative aspect-4/3 overflow-hidden rounded-3xl border border-line bg-brand-soft"
+        aria-hidden="true"
+      >
+        <div class="absolute inset-0 bg-[linear-gradient(var(--color-surface)_2px,transparent_2px),linear-gradient(90deg,var(--color-surface)_2px,transparent_2px)] bg-size-[48px_48px] opacity-80"></div>
+        <div class="absolute inset-x-0 top-[55%] h-3 -rotate-6 bg-surface"></div>
+        <div class="absolute inset-y-0 left-[38%] w-3 rotate-3 bg-surface"></div>
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full">
+          <div class="grid size-14 place-items-center rounded-full bg-brand text-on-brand shadow-lg">
+            <Icon name="map-pin" class="size-7" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing call to action -->
+  <section class="bg-brand-strong text-on-brand">
+    <div class="mx-auto flex max-w-6xl flex-col items-start gap-6 px-4 py-14 sm:px-6 md:flex-row md:items-center md:justify-between">
+      <div>
+        <h2 class="text-2xl font-extrabold tracking-tight sm:text-3xl">¿Listo para tu consulta?</h2>
+        <p class="mt-2 text-on-brand/85">Elige un horario libre ahora; toma menos de un minuto.</p>
+      </div>
+      <a
+        href="/agendar"
+        class="inline-flex items-center gap-2 rounded-full bg-surface px-6 py-3.5 font-semibold text-brand-strong transition-colors hover:bg-brand-soft"
+      >
+        Agendar cita
+        <Icon name="arrow-right" class="size-4" />
+      </a>
+    </div>
+  </section>
 </BaseLayout>

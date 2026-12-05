@@ -13,6 +13,11 @@ export function todayIn(timeZone: string, now: Date = new Date()): IsoDate {
   return new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
 }
 
+/** The calendar date of an instant in the given time zone. */
+export function dateIn(instant: Date, timeZone: string): IsoDate {
+  return todayIn(timeZone, instant);
+}
+
 /** Adds (or subtracts) whole days to a calendar date. */
 export function addDays(date: IsoDate, days: number): IsoDate {
   const result = new Date(`${date}T00:00:00Z`);
